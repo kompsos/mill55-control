@@ -1,0 +1,46 @@
+name: Windows
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: dotnet build src -c Release --nologo
+      - name: Run the checks
+        shell: pwsh
+        run: |
+          $t = New-Item -ItemType Directory "$env:RUNNER_TEMP\checks"
+          python tests/make_captures.py $t
+          copy src/bin/Release/net48/Mill55.exe $t
+          $csc = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find '**\Roslyn\csc.exe' | Select-Object -First 1
+          & $csc -nologo -out:"$t\Tests.exe" -r:"$t\Mill55.exe" -r:System.Drawing.dll -r:System.Windows.Forms.dll tests/Tests.cs
+          & "$t\Tests.exe" $t > "$t\out.txt"
+          $code = $LASTEXITCODE
+          Get-Content "$t\out.txt"
+          Get-Content "$t\out.txt" | Where-Object { $_ -match 'FAIL|passed' } | Select-Object -Last 9 | ForEach-Object { echo "::notice::$_" }
+          exit $code
+      - name: Open the window
+        shell: pwsh
+        run: |
+          $p = Start-Process src/bin/Release/net48/Mill55.exe -PassThru
+          Start-Sleep 8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+          [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $b.Save("$env:RUNNER_TEMP\window.png")
+          $p.Refresh()
+          echo "::notice::Window '$($p.MainWindowTitle)', closed early: $($p.HasExited), screen $($s.Width)x$($s.Height)"
+          if ($p.HasExited) { exit 1 }
+          Stop-Process $p
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window
+          path: ${{ runner.temp }}/window.png
