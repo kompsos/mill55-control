@@ -29,7 +29,8 @@ jobs:
           & "$t\Tests.exe" $t > "$t\out.txt"
           $code = $LASTEXITCODE
           Get-Content "$t\out.txt"
-          Get-Content "$t\out.txt" | Where-Object { $_ -match 'FAIL|passed' } | Select-Object -Last 9 | ForEach-Object { $_.Substring(0, [Math]::Min(3500, $_.Length)) } | ForEach-Object { echo "::notice::$_" }
+          $found = (Get-Content "$t\out.txt" | Where-Object { $_ -match 'FAIL|passed' }) -join '; '
+          echo "::notice::$($found.Substring(0, [Math]::Min(3500, $found.Length)))"
           exit $code
       - name: Open the window
         shell: pwsh

@@ -17,6 +17,7 @@ static class Tests
 
     static int Main(string[] a)
     {
+        System.Windows.Forms.Application.EnableVisualStyles(); System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);      // as the app does
         // parser
         var p = Program55.Parse("G21 G90\nS1000 M3\nG0 X10 Y20 Z5\nG1 Z-2 F100\nX30\nM30\nX999");
         Ok(!p.HasErrors, "plain program"); Near(p.Max.X, 30, "stops at M30"); Near(p.Min.Z, -2, "min z"); Near(p.Min.X, 10, "start point not counted");
@@ -163,15 +164,18 @@ static class Tests
     static string step;
     static void Layout()
     {
-        using (var f = new MainForm())
+        // Inside another window, so a small screen doesn't squeeze it.
+        using (var outer = new System.Windows.Forms.Form { StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new System.Drawing.Point(0, 0) })
+        using (var f = new MainForm { TopLevel = false })
         {
-            f.StartPosition = System.Windows.Forms.FormStartPosition.Manual; f.Location = new System.Drawing.Point(0, 0); step = "show"; f.Show(); step = "shown";
-            foreach (var size in new[] { f.Size, f.MinimumSize })
+            var usual = f.Size;
+            outer.Controls.Add(f); step = "show"; outer.Show(); f.Show(); f.WindowState = System.Windows.Forms.FormWindowState.Normal;
+            foreach (var size in new[] { usual, f.MinimumSize })
             {
                 step = "size " + size; f.Size = size; System.Windows.Forms.Application.DoEvents();
-                step = "measure"; Fits(f, size.Width + " x " + size.Height);
+                step = "measure"; Fits(f, f.Width + " x " + f.Height);
             }
-            step = "close"; f.Close();
+            step = "close"; outer.Close();
         }
     }
 
