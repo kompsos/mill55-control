@@ -1,5 +1,9 @@
 # Changes
 
+## 0.5.3-beta.1
+
+- Reads the stock size that the Fusion post writes. Before this, a number ending in a point, such as `Z0.`, made the app skip that line and guess.
+
 ## 0.5.2-beta.1
 
 - Draws very long programs about three times faster, so the picture stays smooth.

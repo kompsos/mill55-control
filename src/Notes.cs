@@ -36,7 +36,7 @@ namespace Mill55
         public bool HasStock;
         public P3 StockMin, StockMax;
 
-        const string Number = @"\s*=?\s*(-?\d*\.?\d+)";
+        const string Number = @"\s*=?\s*(-?(?:\d+\.?\d*|\.\d+))";
         static readonly Regex Comment = new Regex(@"\(([^)]*)\)|;(.*)$");
         static readonly Regex ToolLine = new Regex(@"^\s*T\s*(\d{1,3})\b(.*)$", RegexOptions.IgnoreCase);
         static readonly Regex Diameter = new Regex(@"(?:\bD(?:IA\w*)?\.?)" + Number + @"(?!\s*DEG)", RegexOptions.IgnoreCase);

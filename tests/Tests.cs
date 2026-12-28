@@ -105,6 +105,8 @@ static class Tests
         var p = Program55.Parse("(T1 1/4 in 2-flute end mill D6.35)\n(T2 D=0.25 - ball end mill)\n(T3 spot drill 90 deg D10)\n(T4 no size)\n(STOCK X-50 Y-25 Z-20 X50 Y25 Z0)\nG21 G90\nG0 X0 Y0 Z5\nT1 M6\nS2000 M3\nG1 Z-3 F100\nX30 F300\nM30");
         Near(p.Notes.Tools[1].Diameter, 6.35, "tool size"); Ok(p.Notes.Tools[1].Tip == Tip.Flat, "flat tool"); Ok(p.Notes.Tools[2].Tip == Tip.Ball, "ball tool"); Ok(p.Notes.Tools[3].Tip == Tip.Cone, "spot drill"); Ok(!p.Notes.Tools.ContainsKey(4), "tool without a size");
         Ok(p.Notes.HasStock, "stock line"); Near(p.Notes.StockMin.X, -50, "stock low x"); Near(p.Notes.StockMax.Y, 25, "stock high y");
+        var fusion = Program55.Parse("(T1 1/4 in 2-flute end mill, 1-1/4 in flutes, for aluminum, flat end mill D10.)\n(STOCK X-152.4 Y-25.4 Z-25.4 X152.4 Y25. Z0.)\nG0 X0 Y0 Z5");
+        Ok(fusion.Notes.HasStock && fusion.Notes.StockMax.Y == 25 && fusion.Notes.Tools[1].Diameter == 10, "numbers that end in a point, as Fusion writes them");
         var inch = Program55.Parse("(T1 D0.25 flat end mill)\n(STOCK X-1 Y-1 Z-0.5 X1 Y1 Z0)\nG20 G90\nG0 X0 Y0 Z1\nS2000 M3\nG1 Z0 F10\nM30");
         Near(inch.Notes.Tools[1].Diameter, 6.35, "inch tool"); Near(inch.Notes.StockMax.X, 25.4, "inch stock");
         Ok(!Program55.Parse("(STOCK X5 Y5 Z0 X-5 Y6 Z1)\nG0 X0 Y0 Z0").Notes.HasStock, "inside-out stock ignored");
