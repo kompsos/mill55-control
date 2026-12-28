@@ -27,6 +27,7 @@ namespace Mill55
         P3 anchor;                 // the work zero the block and path are drawn at; fixed while a program runs
         P3 last;
         Stock stock;
+        bool moved;                // the mouse hint goes away once someone has turned the picture
         readonly Renderer renderer = new Renderer();
         readonly Camera camera = new Camera();
         readonly Timer settle = new Timer { Interval = 160 };
@@ -260,7 +261,7 @@ namespace Mill55
                     float k = (float)(camera.Distance / Math.Max(200, Math.Min(Width, Height * 1.3)) / 1.15);
                     camera.Target = camera.Target - camera.Right * (dx * k) + camera.Up * (dy * k);
                 }
-                crisp = false; Invalidate();
+                moved = true; crisp = false; Invalidate();
             }
             mouse = e.Location;
             base.OnMouseMove(e);
@@ -363,17 +364,15 @@ namespace Mill55
             cost = cost == 0 ? ms : cost * 0.8 + ms * 0.2;
             g.DrawImageUnscaled(picture, 0, 0);
             if (!smooth) { settle.Stop(); settle.Start(); }
-            string note = "Drag to turn   Right-drag to move   Wheel to zoom";
-            Pill(g, note, Font, 10, Height - Font.Height - 20, Theme.Now.Muted);
-            if (!mill.Homed) Pill(g, "Not homed. This isn't the mill's true position.", Theme.Bold, 10, 10, Theme.Now.Bad);
+            if (!moved) Plate(g, "Drag to turn, right-drag to move, wheel to zoom", Font, Theme.Px(10), Height - Font.Height - Theme.Px(20), Theme.Now.Text);
+            if (!mill.Homed) Plate(g, "Not homed. This isn't the mill's true position.", Theme.Bold, 10, 10, Theme.Now.Bad);
         }
 
-        static void Pill(Graphics g, string text, Font font, int x, int y, Color color)
+        static void Plate(Graphics g, string text, Font font, int x, int y, Color color)
         {
             var size = TextRenderer.MeasureText(text, font);
             var r = new Rectangle(x, y, size.Width + 12, size.Height + 8);
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var p = Theme.Round(r, 10)) using (var b = new SolidBrush(Color.FromArgb(225, Theme.Now.Card))) g.FillPath(b, p);
+            using (var b = new SolidBrush(Color.FromArgb(230, Theme.Now.Card))) g.FillRectangle(b, r);
             TextRenderer.DrawText(g, text, font, r, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
 
