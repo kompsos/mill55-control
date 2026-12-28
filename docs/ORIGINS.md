@@ -9,3 +9,5 @@
 ## How this was checked
 
 The source was compared by program with the EMCO setup files, the text inside the EMCO programs and the decompiled code. No run of 12 or more matching code words was found. That finds direct copying. It can't rule out every similarity with other software, and it isn't legal advice.
+
+The logo was supplied by kompsos, the project's owner. The 3D shape of the mill was made for this app and isn't taken from any existing 3D model.

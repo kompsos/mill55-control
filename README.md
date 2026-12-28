@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
+    <img src="docs/images/logo-light.png" alt="mill55-control, open-source CNC mill control" width="300">
+  </picture>
+</p>
+
 # Mill 55
 
 A Windows app for running an EMCO Concept Mill 55 desktop CNC mill from a Windows 10 or 11 PC, through the mill's original electronics and network cable.
@@ -6,10 +13,17 @@ A Windows app for running an EMCO Concept Mill 55 desktop CNC mill from a Window
 
 This is an independent project. It is not made, approved or supported by EMCO. "EMCO", "Concept Mill" and "WinNC" belong to their owner and are used here only to say which machine the app is for.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
+  <img src="docs/images/app-light.png" alt="The app running its example program on the practice mill, with a 3D picture of the mill cutting a block">
+</picture>
+
 ## What it does
 
 - Homes the mill, moves each axis by hand and runs the spindle.
 - Checks a G-code program and draws its path before anything moves.
+- Shows the mill in 3D. The table, head and spindle follow the program, and the tool cuts a block as it goes. Drag to turn the view, right-drag to move it, and use the wheel to zoom.
+- Has a light and a dark look. It starts with the one Windows uses.
 - Runs programs, with Pause, Continue and Stop.
 - Stops for tool changes, so you can change the tool by hand and set a new Z zero.
 - Shows door, emergency stop and drive messages in plain words.
@@ -17,6 +31,7 @@ This is an independent project. It is not made, approved or supported by EMCO. "
 
 ## What it doesn't do yet
 
+- The 3D picture doesn't look for crashes. It uses one tool size for the whole program, and its block and vise are only examples, not what is really on your table.
 - Automatic tool changer, rotary axis, powered vise and coolant.
 - Cutter compensation, subprograms, variables and work zeros other than G54. The app refuses programs that use them.
 
@@ -46,7 +61,7 @@ You need the .NET SDK. The checks also need Mono and Python 3.
     dotnet build src -c Release
     sh tests/run.sh
 
-This runs 70 checks on the G-code reader, the practice mill and the network parts. The real-mill link had 74 more checks against a simulated mill. That simulator needs EMCO's own software, so it isn't included.
+This runs 108 checks on the G-code reader, the practice mill, the 3D picture and the network parts. The real-mill link had 74 more checks against a simulated mill. That simulator needs EMCO's own software, so it isn't included.
 
 ## More
 

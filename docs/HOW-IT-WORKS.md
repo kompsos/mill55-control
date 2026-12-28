@@ -13,7 +13,10 @@ The mill has its own computer inside, the controller. It times the motor steps a
 | `src/RealMill.cs` | The network link to the real controller |
 | `src/Net.cs` | Finds the network port and sets its address. Can also listen and record |
 | `src/Capture.cs` | Reads network recordings, for finding faults |
-| `src/ToolpathView.cs` | Draws the path |
+| `src/MillView.cs` | The 3D picture: the mill's parts, the mouse, and following the mill |
+| `src/Stock.cs` | The block that gets cut in the picture |
+| `src/Render3D.cs` | Draws 3D shapes without any graphics library |
+| `src/Theme.cs` | Light and dark colours, and the buttons and switches |
 | `src/MainForm.cs` | The window |
 
 The screen only talks to `IMill`, so the practice mill and the real mill use the same buttons.
@@ -30,6 +33,14 @@ The screen only talks to `IMill`, so the practice mill and the real mill use the
 - It sends moves a little ahead, about two seconds' worth, so the mill never waits. A single long move can last longer than that.
 - It splits the program at each tool change or programmed pause. The controller is idle in between, so the door can be opened.
 - After a tool change it goes back up first, then across, then down.
+
+## The 3D picture
+
+- The picture gets its position from the same `IMill` as the numbers on the screen. It works nothing out for itself, so it can't disagree with them.
+- As on the real mill, the table moves in X and Y and the head moves in Z.
+- The block is a grid of heights. Each stretch of movement lowers the grid where the tool passes, so fast playback cuts the same shape as real time.
+- On the real mill, the picture joins up the positions the controller reports, so small details can be cut slightly short in the picture. The mill itself isn't affected.
+- The mill's shape was drawn for this app from published sizes and by eye from photos. It isn't an exact copy.
 
 ## When something goes wrong
 

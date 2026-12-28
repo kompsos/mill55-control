@@ -81,7 +81,47 @@ static class Tests
         ls = ListenSession.Run("127.0.0.1", port, 2, s => { }, CancellationToken.None); Ok(!ls.Connected && ls.Result.Contains("isn't accepting"), "refused: " + ls.Result);
         Ok(MillNetwork.SetAddressArguments(7) == "interface ipv4 set address name=7 source=static address=192.168.10.10 mask=255.255.255.0", "netsh text");
 
+        Picture();
+
         Console.WriteLine(count - failed + " of " + count + " checks passed");
         return failed;
+    }
+
+    // the 3D picture: the tool is drawn where the mill says it is, and the block is cut where the program cuts
+    static void Picture()
+    {
+        foreach (double step in new[] { 0.04, 2.4 })   // normal and 60x playback
+        {
+            var mill = new PracticeMill(); mill.SetToolChanger(true);
+            var p = Program55.Parse("T1 M6\nS2000 M3\nG0 Z5\nG0 X-25 Y-20\nG1 Z-2 F100\nG1 X25 F300\nG3 X30 Y-15 R5\nG1 Y20\nG0 Z5\nG81 X-15 Y0 Z-4 R2 F80\nX0\nG80\nG0 Z20\nM30");
+            mill.Load(p);
+            var view = new MillView { Program = p, ToolDiameter = 6 }; view.Mill = mill; view.NewBlock();
+            Ok(mill.Start() == null, "picture run starts");
+            double worst = 0; int n = 0;
+            while (mill.State != MillState.Ready && n++ < 100000)
+            {
+                if (mill.State == MillState.ToolChange) mill.Resume();
+                mill.Tick(step); view.Follow();
+                P3 d = view.TipOnWork() - (mill.Position - mill.WorkZero);
+                worst = Math.Max(worst, d.Length);
+            }
+            Ok(worst < 0.001, "picture is " + worst + " mm from the mill at step " + step);
+            var s = view.Block;
+            Ok(Math.Abs(s.At(0, -20) + 2) < 0.01, "slot depth " + s.At(0, -20)); Ok(Math.Abs(s.At(30, 5) + 2) < 0.01, "side slot depth " + s.At(30, 5));
+            Ok(Math.Abs(s.At(29.2, -19.2) - s.Top) < 0.01 || s.At(28.5, -18.5) < -1.9, "corner arc"); Ok(Math.Abs(s.At(-15, 0) + 4) < 0.01, "hole depth " + s.At(-15, 0));
+            Ok(Math.Abs(s.At(-7.5, 0) - s.Top) < 0.01, "between holes uncut"); Ok(Math.Abs(s.At(0, -10) - s.Top) < 0.01, "middle uncut");
+            // moving by hand and a new work zero
+            mill.Jog(0, 10); for (int i = 0; i < 200; i++) mill.Tick(0.1);
+            P3 z = mill.WorkZero; z.X = mill.Position.X; mill.WorkZero = z; view.Follow();
+            Ok((view.TipOnWork() - (mill.Position - mill.WorkZero)).Length < 0.001, "picture after a new zero");
+            foreach (var look in new[] { Theme.Light, Theme.Dark })
+                foreach (string from in new[] { "Work", "Machine", "Front", "Side", "Top" })
+                {
+                    Theme.Now = look; view.Look(from);
+                    var b = view.Render(320, 240, 1); var seen = new System.Collections.Generic.HashSet<int>();
+                    for (int x = 0; x < 320; x += 4) for (int y = 0; y < 240; y += 4) seen.Add(b.GetPixel(x, y).ToArgb());
+                    Ok(seen.Count > 20, from + " picture has " + seen.Count + " colours");
+                }
+        }
     }
 }

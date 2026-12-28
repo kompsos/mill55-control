@@ -40,8 +40,16 @@ namespace Mill55
         bool opStarted;
         P3? jogTarget;
 
+        /// <summary>Tells the picture about every stretch of movement, so fast playback doesn't skip corners.</summary>
+        public Action<P3, P3> Moved;
+
+        P3 position;
         public MillState State { get; private set; }
-        public P3 Position { get; private set; }
+        public P3 Position
+        {
+            get { return position; }
+            private set { P3 from = position; position = value; if (Moved != null) Moved(from, value); }
+        }
         public P3 WorkZero { get; set; }
         public P3 Travel { get; private set; }
         public double Rpm { get; private set; }

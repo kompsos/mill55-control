@@ -5,14 +5,16 @@
     <AssemblyName>Mill55</AssemblyName>
     <RootNamespace>Mill55</RootNamespace>
     <LangVersion>7.3</LangVersion>
-    <Version>0.2.0</Version>
-    <InformationalVersion>0.2.0-beta.1</InformationalVersion>
+    <Version>0.3.0</Version>
+    <InformationalVersion>0.3.0-beta.1</InformationalVersion>
     <Product>Mill 55</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Mill55.ico</ApplicationIcon>
     <DebugType>none</DebugType>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Mill55.ico" LogicalName="Mill55.ico" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />

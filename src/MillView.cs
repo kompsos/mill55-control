@@ -1,0 +1,382 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace Mill55
+{
+    /// <summary>
+    /// A 3D picture of the mill. The table and saddle carry the work in X and Y and the head carries the tool
+    /// in Z, driven only by the position the mill reports, so the picture can't disagree with the mill.
+    /// The shape was drawn for this app from the data sheet's sizes and by eye from photos. It isn't an exact copy.
+    /// </summary>
+    public class MillView : Control
+    {
+        // Data sheet: table 420 x 125 mm, spindle nose 77 to 337 mm above the table.
+        const double TableX = 210, TableY = 62.5, NoseAtBottom = 77;
+
+        public Program55 Program;
+        public bool Fits = true;
+        public bool ShowHousing = true, ShowPath = true, Changer;
+        public double ToolDiameter = 6;
+
+        public Stock Block { get { return stock; } }
+
+        IMill mill;
+        P3 anchor;                 // the work zero the block and path are drawn at; fixed while a program runs
+        P3 last;
+        Stock stock;
+        readonly Renderer renderer = new Renderer();
+        readonly Camera camera = new Camera();
+        readonly Timer settle = new Timer { Interval = 160 };
+        readonly Part housing, floor, body, saddle, table, head, spindle, drum, tool, work, vise;
+        readonly List<Line3> path = new List<Line3>();
+        double toolShown = -1, extraShown = double.NaN, spin, cost;
+        P3 viseShown = new P3(double.NaN, 0, 0);
+        bool pathStale = true, crisp, workChanged = true;
+        int doneLine;
+        Point mouse;
+        string seen = "";
+
+        static int C(int r, int g, int b) { return Mesh.Rgb(r, g, b); }
+        static readonly int Light = C(214, 217, 220), Dark = C(58, 62, 70), Steel = C(168, 174, 182), Iron = C(104, 110, 120), Red = C(204, 34, 40), Black = C(38, 40, 46);
+
+        public MillView()
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.SizeAll;
+            housing = new Part { Mesh = Housing(), Cutaway = true };
+            floor = new Part { Mesh = Tray() };
+            body = new Part { Mesh = Body() };
+            saddle = new Part { Mesh = new Mesh().Box(-85, -78, -62, 85, 78, -40, Iron).Box(-120, -60, -40, 120, 60, -25, Dark) };
+            table = new Part { Mesh = Table() };
+            head = new Part { Mesh = Head() };
+            spindle = new Part { Mesh = Nose() };
+            drum = new Part { Mesh = Drum() };
+            tool = new Part { Mesh = new Mesh() };
+            work = new Part { Mesh = new Mesh() };
+            vise = new Part { Mesh = new Mesh() };
+            settle.Tick += delegate { settle.Stop(); crisp = true; Invalidate(); };
+            Look("Work");
+        }
+
+        // ---- the parts, in millimetres. Table top = 0 ----
+
+        static Mesh Housing()
+        {
+            var m = new Mesh();
+            // Seen from above: straight back and sides, rounded front.
+            double[] ring = { -430, 380, -430, -120, -330, -330, -170, -440, 0, -470, 170, -440, 330, -330, 430, -120, 430, 380, -430, 380 };
+            m.Wall(-150, -60, Black, ring);
+            m.Wall(-60, 660, Light, 330, -330, 430, -120, 430, 380, -430, 380, -430, -120, -330, -330);
+            m.Wall(600, 660, Red, -330, -330, -170, -440, 0, -470, 170, -440, 330, -330);
+            for (int i = 0; i + 3 < ring.Length; i += 2) m.Add(new V3(0, 0, 720), new V3(ring[i], ring[i + 1], 660), new V3(ring[i + 2], ring[i + 3], 660), Light);
+            return m;
+        }
+
+        static Mesh Tray()
+        {
+            // The cabinet it stands on, with two doors in front.
+            var m = new Mesh().Box(-400, -330, -790, 400, 360, -150, Red).Box(-400, -330, -810, 400, 360, -790, Black);
+            m.Box(-385, -335, -770, -4, -330, -175, C(216, 44, 48)).Box(4, -335, -770, 385, -330, -175, C(216, 44, 48));
+            m.Box(-34, -345, -500, -22, -335, -400, Black).Box(22, -345, -500, 34, -335, -400, Black);
+            double[] r = { -430, 380, -430, -120, -330, -330, -170, -440, 0, -470, 170, -440, 330, -330, 430, -120, 430, 380 };
+            for (int i = 2; i + 3 < r.Length; i += 2) m.Add(new V3(r[0], r[1], -149), new V3(r[i], r[i + 1], -149), new V3(r[i + 2], r[i + 3], -149), Black);
+            return m;
+        }
+
+        static Mesh Body()
+        {
+            var m = new Mesh();
+            m.Box(-150, -190, -150, 150, 330, -100, Dark);
+            m.Box(-70, -165, -100, -42, 150, -62, Steel).Box(42, -165, -100, 70, 150, -62, Steel);
+            m.Box(-105, 205, -100, 105, 330, 575, Dark);
+            m.Box(-78, 190, -40, -46, 205, 560, Steel).Box(46, 190, -40, 78, 205, 560, Steel);
+            m.Cylinder(0, 196, -40, 560, 9, C(196, 200, 206), 16);
+            m.Box(-105, 205, 575, 105, 330, 600, Red);
+            return m;
+        }
+
+        static Mesh Table()
+        {
+            var m = new Mesh();
+            double x = TableX, s = 5.5;
+            // Two T-slots, 11 mm wide and 90 mm apart, running along X.
+            double[] y = { -TableY, -45 - s, -45 + s, 45 - s, 45 + s, TableY };
+            for (int i = 0; i < 6; i += 2) m.Box(-x, y[i], -9, x, y[i + 1], 0, Steel);
+            m.Box(-x, -TableY, -25, x, TableY, -9, C(120, 126, 134));
+            m.Box(-x - 12, -50, -24, -x, 50, -4, Dark).Box(x, -50, -24, x + 12, 50, -4, Dark);
+            m.Box(x + 12, -26, -30, x + 62, 26, 0, Black);
+            return m;
+        }
+
+        // The head's zero is the spindle nose.
+        static Mesh Head()
+        {
+            var m = new Mesh();
+            m.Box(-92, 150, 10, 92, 190, 190, Iron);
+            m.Box(-58, -52, 34, 58, 150, 150, Light);
+            m.Box(-58.5, -52.5, 118, 58.5, 60, 132, Red);
+            m.Cylinder(0, 0, 14, 34, 40, Iron, 32);
+            m.Cylinder(0, 92, 150, 290, 50, Dark, 32);
+            m.Cylinder(0, 92, 290, 302, 44, Black, 32);
+            m.Cylinder(0, 0, 150, 176, 36, Black, 32);
+            return m;
+        }
+
+        static Mesh Nose()
+        {
+            var m = new Mesh();
+            m.Cylinder(0, 0, 0, 14, 27, Steel, 32);
+            m.Box(-29, -5, 1, -25, 5, 13, Black).Box(25, -5, 1, 29, 5, 13, Black);
+            return m;
+        }
+
+        static Mesh Drum()
+        {
+            var m = new Mesh();
+            m.Cylinder(0, 0, 46, 74, 62, Red, 40).Cylinder(0, 0, 74, 100, 20, Dark);
+            m.Box(16, 40, 78, 120, 80, 96, Iron);
+            for (int i = 0; i < 8; i++)
+            {
+                double a = i * Math.PI / 4, x = 46 * Math.Cos(a), y = 46 * Math.Sin(a);
+                m.Cylinder(x, y, 28, 46, 13, Steel, 16).Cylinder(x, y, 2, 28, 3 + i % 3, C(206, 190, 120), 10);
+            }
+            return m;
+        }
+
+        /// <summary>Holder and end mill; the zero is the tip. The stripes make the turning visible.</summary>
+        static Mesh Tool(double diameter, double length)
+        {
+            var m = new Mesh();
+            double r = diameter / 2, holder = Math.Max(12, length - 45);
+            for (int i = 0; i < 16; i++)
+                for (int k = 0; k < 8; k++)
+                {
+                    double z0 = holder * k / 8, z1 = holder * (k + 1) / 8, a = i * Math.PI / 8 + k * 0.45, b = a + Math.PI / 8;
+                    int c = i % 8 < 4 ? C(226, 206, 128) : C(120, 104, 52);
+                    m.Quad(new V3(r * Math.Cos(a), r * Math.Sin(a), z0), new V3(r * Math.Cos(b), r * Math.Sin(b), z0), new V3(r * Math.Cos(b + 0.45), r * Math.Sin(b + 0.45), z1), new V3(r * Math.Cos(a + 0.45), r * Math.Sin(a + 0.45), z1), c);
+                    if (k == 0) m.Add(new V3(0, 0, 0), new V3(r * Math.Cos(b), r * Math.Sin(b), 0), new V3(r * Math.Cos(a), r * Math.Sin(a), 0), C(150, 134, 80));
+                }
+            m.Cone(0, 0, holder, holder + 5, Math.Max(r + 2, 11), Math.Max(r + 4, 14), Iron);
+            m.Cylinder(0, 0, holder + 5, Math.Max(holder + 6, length - 16), Math.Max(r + 4, 14), Iron);
+            m.Cylinder(0, 0, Math.Max(holder + 6, length - 16), length, 21, Steel, 32);
+            m.Box(-2, 13.4, holder + 6, 2, 15, Math.Max(holder + 7, length - 18), Black);
+            return m;
+        }
+
+        /// <summary>A vise around the block, in table coordinates, or just a packing block when it wouldn't fit one.</summary>
+        static Mesh Vise(Stock s, P3 at)
+        {
+            var m = new Mesh();
+            double low = at.Z + s.Bottom, x = (s.X0 + s.X1) / 2 + at.X, y0 = s.Y0 + at.Y, y1 = s.Y1 + at.Y;
+            if (low < 1) return m;
+            if (y1 - y0 > 110 || low < 14) { m.Box(s.X0 + at.X + 3, y0 + 3, 0, s.X1 + at.X - 3, y1 - 3, low, Iron); return m; }
+            double grip = Math.Max(low + 2, Math.Min(low + 9, at.Z + s.Lowest - 1.5)), w = Math.Min(60, Math.Max(35, (s.X1 - s.X0) / 2));
+            m.Box(x - w, y0 - 30, 0, x + w, y1 + 34, 13, Dark);
+            m.Box(x - w * 0.7, y0, 13, x + w * 0.7, y1, low, Iron);
+            m.Box(x - w, y0 - 18, 13, x + w, y0 - 3, grip, Red).Box(x - w, y0 - 3, 13, x + w, y0, grip, Steel);
+            m.Box(x - w, y1 + 3, 13, x + w, y1 + 22, grip, Red).Box(x - w, y1, 13, x + w, y1 + 3, grip, Steel);
+            return m;
+        }
+
+        // ---- following the mill ----
+
+        public IMill Mill
+        {
+            get { return mill; }
+            set
+            {
+                var p = mill as PracticeMill; if (p != null) p.Moved = null;
+                mill = value; anchor = mill.WorkZero; last = mill.Position;
+                p = mill as PracticeMill; if (p != null) p.Moved = Swept;
+                NewBlock();
+            }
+        }
+
+        /// <summary>Puts a fresh block in the vise.</summary>
+        public void NewBlock()
+        {
+            stock = Stock.For(Program, ToolDiameter);
+            if (mill != null) anchor = mill.WorkZero;
+            pathStale = workChanged = true; doneLine = 0;
+            Changed();
+        }
+
+        /// <summary>For display settings: draw again soon.</summary>
+        public void Changed() { pathStale = true; crisp = false; seen = ""; Invalidate(); }
+
+        void Swept(P3 a, P3 b)
+        {
+            if (stock == null || mill == null || mill.State == MillState.Ready || mill.State == MillState.Off) return;
+            // From the work zero of this moment, because that is what the program's positions mean.
+            stock.Cut(a - mill.WorkZero, b - mill.WorkZero, ToolDiameter);
+        }
+
+        /// <summary>Call this often. It draws only when something moved.</summary>
+        public void Follow()
+        {
+            if (mill == null) return;
+            P3 p = mill.Position;
+            bool idle = mill.State == MillState.Ready || mill.State == MillState.Off;
+            if (idle && (anchor - mill.WorkZero).Length > 1e-9)
+            {
+                anchor = mill.WorkZero; pathStale = true;
+                if (stock != null && stock.Touched) NewBlock();
+            }
+            if (!(mill is PracticeMill) && mill.Homed && mill.State == MillState.Running) Swept(last, p);
+            last = p;
+            if (mill.Rpm != 0) spin += Math.Sign(mill.Rpm) * -(0.25 + Math.Min(0.45, Math.Abs(mill.Rpm) / 5000));
+            string now = p.X.ToString("0.000") + p.Y.ToString("0.000") + p.Z.ToString("0.000") + mill.WorkZero.Z + mill.State + mill.CurrentLine + (mill.Rpm != 0 ? spin.ToString() : "") + mill.Travel.Z + mill.Homed;
+            if (now == seen) return;
+            seen = now; crisp = false; Invalidate();
+        }
+
+        public void Look(string from)
+        {
+            camera.Target = new V3(0, 0, 62);
+            if (from == "Work") { camera.Yaw = -0.55; camera.Pitch = 0.46; camera.Distance = 540; }
+            else if (from == "Machine") { camera.Yaw = -0.5; camera.Pitch = 0.2; camera.Distance = 2800; camera.Target = new V3(0, 0, -50); }
+            else if (from == "Front") { camera.Yaw = 0; camera.Pitch = 0.06; camera.Distance = 760; }
+            else if (from == "Side") { camera.Yaw = -Math.PI / 2; camera.Pitch = 0.06; camera.Distance = 760; }
+            else if (from == "Top") { camera.Yaw = 0; camera.Pitch = 1.5; camera.Distance = 760; }
+            crisp = false; Invalidate();
+        }
+
+        // ---- mouse ----
+
+        protected override void OnMouseDown(MouseEventArgs e) { mouse = e.Location; Focus(); base.OnMouseDown(e); }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int dx = e.X - mouse.X, dy = e.Y - mouse.Y;
+            if (e.Button != MouseButtons.None && (dx != 0 || dy != 0))
+            {
+                if (e.Button == MouseButtons.Left && (ModifierKeys & Keys.Shift) == 0) { camera.Yaw -= dx * 0.008; camera.Pitch += dy * 0.008; }
+                else
+                {
+                    camera.Update();
+                    float k = (float)(camera.Distance / Math.Max(200, Math.Min(Width, Height * 1.3)) / 1.15);
+                    camera.Target = camera.Target - camera.Right * (dx * k) + camera.Up * (dy * k);
+                }
+                crisp = false; Invalidate();
+            }
+            mouse = e.Location;
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            camera.Distance *= Math.Pow(0.88, e.Delta / 120.0);
+            crisp = false; Invalidate();
+            base.OnMouseWheel(e);
+        }
+
+        protected override void OnMouseDoubleClick(MouseEventArgs e) { Look("Work"); base.OnMouseDoubleClick(e); }
+
+        // ---- drawing ----
+
+        void BuildPath()
+        {
+            path.Clear();
+            pathStale = false; doneLine = mill.CurrentLine;
+            if (Program == null || !ShowPath) return;
+            bool idle = mill.State == MillState.Ready || mill.State == MillState.Off;
+            int rapid = Theme.Now.Rapid.ToArgb() & 0xFFFFFF, cut = (Fits ? Theme.Now.Cut : Theme.Now.Bad).ToArgb() & 0xFFFFFF, done = Theme.Now.Good.ToArgb() & 0xFFFFFF;
+            foreach (var o in Program.Ops)
+                if (o.Kind == OpKind.Move && o.Drawable)
+                    path.Add(new Line3 { A = new V3(o.From.X, o.From.Y, o.From.Z + 0.15), B = new V3(o.To.X, o.To.Y, o.To.Z + 0.15), Dashed = o.Rapid, Color = !idle && o.Line < doneLine ? done : o.Rapid ? rapid : cut });
+        }
+
+        IList<Part> Place(out V3 work0)
+        {
+            P3 t = mill.Travel, p = mill.Homed ? mill.Position : new P3(t.X / 2, t.Y / 2, t.Z);
+            V3 onTable = new V3(t.X / 2 - p.X, t.Y / 2 - p.Y, 0);          // the table goes the other way, so the tool ends up at p
+            P3 zero = anchor - new P3(t.X / 2, t.Y / 2, 0);
+            double extra = mill.State == MillState.Ready || mill.State == MillState.Off ? 0 : mill.WorkZero.Z - anchor.Z;   // a longer tool after a tool change
+            double nose = p.Z + NoseAtBottom;
+            if (toolShown != ToolDiameter || extraShown != extra) { tool.Mesh = Tool(ToolDiameter, Math.Max(25, NoseAtBottom + extra)); toolShown = ToolDiameter; extraShown = extra; }
+
+            var list = new List<Part> { body, saddle, table, tool };
+            bool above = camera.Pitch > 1.25;                              // from straight above, the head would only hide the work
+            if (!above) { list.Add(head); list.Add(spindle); }
+            saddle.At = new V3(0, onTable.Y, 0); table.At = onTable;
+            head.At = spindle.At = new V3(0, 0, nose); tool.At = new V3(0, 0, nose - Math.Max(25, NoseAtBottom + extra));
+            spindle.Spin = tool.Spin = spin;
+            if (Changer && !above) { drum.At = new V3(-128, 10, nose); list.Add(drum); }
+            if (ShowHousing) { list.Add(floor); list.Add(housing); }
+            work0 = onTable + new V3(zero.X, zero.Y, zero.Z);
+            if (stock != null)
+            {
+                if (stock.Changed || workChanged) work.Mesh = stock.Mesh;
+                if (workChanged || (viseShown - zero).Length > 1e-9 || double.IsNaN(viseShown.X)) { vise.Mesh = Vise(stock, zero); viseShown = zero; }
+                workChanged = false;
+                work.At = work0; vise.At = onTable;
+                list.Add(work); list.Add(vise);
+            }
+            return list;
+        }
+
+        /// <summary>Where the drawn tool tip is on the drawn work. The tests compare this with the mill's own position.</summary>
+        public P3 TipOnWork()
+        {
+            V3 work0; Place(out work0);
+            V3 d = tool.At - work0;
+            return new P3(d.X, d.Y, d.Z);
+        }
+
+        /// <summary>Draws the picture at any size. The window and the tests both use this.</summary>
+        public Bitmap Render(int w, int h, int samples)
+        {
+            V3 work0;
+            var parts = Place(out work0);
+            bool idle = mill.State == MillState.Ready || mill.State == MillState.Off;
+            if (pathStale || (!idle && doneLine != mill.CurrentLine)) BuildPath();
+            var lines = new List<Line3>(path.Count + 24);
+            foreach (var l in path) { var c = l; c.A = l.A + work0; c.B = l.B + work0; lines.Add(c); }
+            Action<V3, V3, int> mark = (a, b, c) => lines.Add(new Line3 { A = work0 + a, B = work0 + b, Color = c, OnTop = true });
+            mark(new V3(0, 0, 0), new V3(18, 0, 0), C(236, 64, 64)); mark(new V3(0, 0, 0), new V3(0, 18, 0), C(48, 176, 84)); mark(new V3(0, 0, 0), new V3(0, 0, 18), C(66, 128, 246));
+            if (!Fits)
+            {
+                // Where the tool can reach, drawn on the table, to show how far the program sticks out.
+                P3 t = mill.Travel; V3 o = table.At + new V3(-t.X / 2, -t.Y / 2, 0);
+                V3[] k = { o, o + new V3(t.X, 0, 0), o + new V3(t.X, t.Y, 0), o + new V3(0, t.Y, 0) };
+                V3 up = new V3(0, 0, t.Z); int grey = Theme.Now.Muted.ToArgb() & 0xFFFFFF;
+                for (int i = 0; i < 4; i++)
+                {
+                    lines.Add(new Line3 { A = k[i], B = k[(i + 1) % 4], Color = grey }); lines.Add(new Line3 { A = k[i] + up, B = k[(i + 1) % 4] + up, Color = grey }); lines.Add(new Line3 { A = k[i], B = k[i] + up, Color = grey });
+                }
+            }
+            return renderer.Draw(w, h, samples, camera, parts, lines, Theme.Now.SkyTop, Theme.Now.SkyBottom);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            if (mill == null || Width < 40 || Height < 40) { g.Clear(Theme.Now.SkyBottom); return; }
+            // Smooth edges cost four times the work: always when still, and while moving only if this PC keeps up.
+            bool smooth = crisp || cost < 9;
+            var clock = Stopwatch.StartNew();
+            var picture = Render(Width, Height, smooth ? 2 : 1);
+            double ms = clock.Elapsed.TotalMilliseconds; if (smooth) ms /= 3.2;
+            cost = cost == 0 ? ms : cost * 0.8 + ms * 0.2;
+            g.DrawImageUnscaled(picture, 0, 0);
+            if (!smooth) { settle.Stop(); settle.Start(); }
+            string note = "Drag to turn   Right-drag to move   Wheel to zoom";
+            Pill(g, note, Font, 10, Height - Font.Height - 20, Theme.Now.Muted);
+            if (!mill.Homed) Pill(g, "Not homed. This isn't the mill's true position.", Theme.Bold, 10, 10, Theme.Now.Bad);
+        }
+
+        static void Pill(Graphics g, string text, Font font, int x, int y, Color color)
+        {
+            var size = TextRenderer.MeasureText(text, font);
+            var r = new Rectangle(x, y, size.Width + 12, size.Height + 8);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var p = Theme.Round(r, 10)) using (var b = new SolidBrush(Color.FromArgb(225, Theme.Now.Card))) g.FillPath(b, p);
+            TextRenderer.DrawText(g, text, font, r, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) settle.Dispose(); base.Dispose(disposing); }
+    }
+}

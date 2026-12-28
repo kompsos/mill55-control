@@ -21,35 +21,38 @@ namespace Mill55
         string programName;
         string travelProblem;
 
-        readonly ToolpathView view = new ToolpathView { Dock = DockStyle.Fill };
-        readonly ListBox listing = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true };
-        readonly TextBox findings = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = SystemColors.Window };
+        readonly MillView view = new MillView { Dock = DockStyle.Fill, Margin = new Padding(0, Theme.Px(6), 0, Theme.Px(6)) };
+        readonly ProgramList listing = new ProgramList { Dock = DockStyle.Fill };
+        readonly TextBox findings = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None };
         readonly Label[] workPos = new Label[3], machinePos = new Label[3];
-        readonly Label stateText = new Label { AutoSize = true, Font = new Font("Segoe UI", 12, FontStyle.Bold) };
-        readonly Label messageText = new Label { AutoSize = true, MaximumSize = new Size(280, 0) };
-        readonly Label spindleText = new Label { AutoSize = true };
-        readonly ProgressBar progress = new ProgressBar { Dock = DockStyle.Fill, Maximum = 1000 };
-        readonly ComboBox jogStep = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
-        readonly ComboBox speedUp = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
-        readonly TrackBar feed = new TrackBar { Minimum = 10, Maximum = 150, Value = 100, TickFrequency = 10, Dock = DockStyle.Fill };
-        readonly Label feedText = new Label { AutoSize = true, Text = "Feed 100%" };
-        readonly CheckBox changer = new CheckBox { Text = "Tool changer fitted", Checked = true, AutoSize = true };
-        readonly CheckBox careful = new CheckBox { Text = "Careful: slow fast moves", Checked = true, AutoSize = true, Visible = false };
-        readonly NumericUpDown spindleRpm = new NumericUpDown { Minimum = 150, Maximum = 3500, Increment = 50, Value = 500, Width = 80 };
-        readonly Label banner = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
-        readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
-        Button open, start, pause, stop, home, spindleOn, spindleOff;
-        Button[] idleOnly;
+        readonly Label stateText = new Label { AutoSize = true, Font = new Font("Segoe UI Semibold", 13), Margin = new Padding(0, 0,  0, Theme.Px(1)) };
+        readonly Label messageText = new Label { Dock = DockStyle.Fill, Margin = Padding.Empty, Tag = "muted" };
+        readonly Label spindleText = new Label { AutoSize = true, Margin = new Padding(Theme.Px(3), 0, Theme.Px(3), Theme.Px(2)), Tag = "muted" };
+        readonly ProgressLine progress = new ProgressLine { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        readonly Choice jogStep = new Choice("0.01", "0.1", "1", "10") { SelectedIndex = 2 };
+        readonly Choice speedUp = new Choice("1x", "10x", "60x");
+        readonly Slider feed = new Slider { Minimum = 10, Maximum = 150, Value = 100, Dock = DockStyle.Top };
+        readonly Label feedText = new Label { AutoSize = true, Text = "Feed 100%", Font = Theme.Title };
+        readonly Switch changer = new Switch { Text = "Tool changer fitted", Checked = true };
+        readonly Switch careful = new Switch { Text = "Careful: slow fast moves", Checked = true, Visible = false };
+        readonly NumberBox spindleRpm = new NumberBox(150, 3500, 50, 500, Theme.Px(108));
+        readonly NumberBox toolSize = new NumberBox(0.5, 40, 0.5, 6, Theme.Px(124));
+        readonly Label banner = new Label { Dock = DockStyle.Fill, Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(Theme.Px(14), 0,  0,  0), Font = Theme.Bold, Tag = "own" };
+        readonly Choice pages = new Choice("Mill", "Connect to the mill");
+        readonly Switch dark = new Switch { Text = "Dark" };
+        Control millPage, connectPage;
+        FlatButton open, start, pause, stop, home, spindleOn, spindleOff;
+        FlatButton[] idleOnly;
 
-        readonly ComboBox adapters = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-        readonly Label adapterStatus = new Label { AutoSize = true, MaximumSize = new Size(900, 0) };
-        readonly TextBox host = new TextBox { Text = MillNetwork.ControllerAddress, Width = 130 };
-        readonly TextBox log = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9), BackColor = SystemColors.Window };
-        readonly ComboBox version = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
-        readonly ComboBox drive = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+        readonly ComboBox adapters = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Dock = DockStyle.Fill };
+        readonly Label adapterStatus = new Label { AutoSize = true, MaximumSize = new Size(Theme.Px(900), 0) };
+        readonly TextBox host = new TextBox { BorderStyle = BorderStyle.FixedSingle, Text = MillNetwork.ControllerAddress, Width = Theme.Px(130) };
+        readonly TextBox log = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, BorderStyle = BorderStyle.None, Font = new Font("Consolas", 9.5f) };
+        readonly ComboBox version = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = Theme.Px(330) };
+        readonly ComboBox drive = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = Theme.Px(110) };
         readonly Label filesText = new Label { AutoSize = true };
         bool connecting;
-        Button connect, getFiles, pickFiles, listen, record, setAddress, automatic, refresh;
+        FlatButton connect, getFiles, pickFiles, listen, record, setAddress, automatic, refresh;
         CancellationTokenSource listening;
         string recordFolder;
         Process recordHelper;
@@ -60,28 +63,88 @@ namespace Mill55
 
         public MainForm()
         {
+            SuspendLayout();
             Text = "Mill 55";
-            Font = new Font("Segoe UI", 9.5f);
-            AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(1180, 740);
-            MinimumSize = new Size(980, 640);
+            using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("Mill55.ico")) Icon = new Icon(icon, SystemInformation.IconSize);
+            Font = Theme.Normal;
+            AutoScaleMode = AutoScaleMode.None;      // sizes go through Theme.Px instead
+            ClientSize = new Size(Theme.Px(1280), Theme.Px(780));
+            MinimumSize = new Size(Theme.Px(1180), Theme.Px(680));
             StartPosition = FormStartPosition.CenterScreen;
 
             mill = practice;
-            var a = new TabPage("Mill") { BackColor = SystemColors.Control };
-            var b = new TabPage("Connect to the mill") { BackColor = SystemColors.Control };
-            a.Controls.Add(BuildPractice());
-            b.Controls.Add(BuildConnect());
-            tabs.TabPages.Add(a); tabs.TabPages.Add(b);
-            Controls.Add(tabs);
-            Controls.Add(banner);
+            millPage = BuildMill(); connectPage = BuildConnect();
+            var body = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+            body.Controls.Add(millPage); body.Controls.Add(connectPage);
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Px(54))); root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Px(32))); root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.Controls.Add(BuildHeader(), 0, 0); root.Controls.Add(banner, 0, 1); root.Controls.Add(body, 0, 2);
+            Controls.Add(root);
+            pages.Picked += delegate { ShowPage(); };
+            ShowPage();
 
             UseMill(practice);
             LoadProgram(Example, "Example program");
             LoadAdapters();
+            dark.Checked = StartDark();
+            UseTheme();
+            dark.CheckedChanged += delegate { UseTheme(); SaveTheme(); };
+            Load += delegate
+            {
+                UseTheme();
+                var room = Screen.FromControl(this).WorkingArea;
+                if (Width > room.Width || Height > room.Height) WindowState = FormWindowState.Maximized;   // so Stop is never off the screen
+            };
+            ResumeLayout(false);
+            PerformLayout();
             clock.Tick += delegate { Tick(); };
             clock.Start();
             FormClosing += OnClosing;
+        }
+
+        void ShowPage() { millPage.Visible = pages.SelectedIndex == 0; connectPage.Visible = !millPage.Visible; }
+
+        // ---- light and dark ----
+
+        static string ThemePath { get { return Path.Combine(DataFolder, "theme.txt"); } }
+
+        /// <summary>The last choice, or what Windows itself is set to.</summary>
+        static bool StartDark()
+        {
+            try
+            {
+                if (File.Exists(ThemePath)) return File.ReadAllText(ThemePath).Trim() == "dark";
+                return Equals(Microsoft.Win32.Registry.GetValue("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme", 1), 0);
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (System.Security.SecurityException) { return false; }
+        }
+
+        // Losing this choice does no harm, so a failure to save it is not worth a message.
+        void SaveTheme()
+        {
+            try { Directory.CreateDirectory(DataFolder); File.WriteAllText(ThemePath, dark.Checked ? "dark" : "light"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        void UseTheme()
+        {
+            Theme.Now = dark.Checked ? Theme.Dark : Theme.Light;
+            BackColor = Theme.Now.Back;
+            foreach (Control c in Controls) Theme.Apply(c, Theme.Now.Back);
+            if (IsHandleCreated) Theme.TitleBar(this);
+            ColourBanner();
+            view.Changed();
+        }
+
+        void ColourBanner()
+        {
+            bool real = Real != null;
+            banner.BackColor = real ? Theme.Now.Stop : Theme.Now.IsDark ? Color.FromArgb(24, 52, 36) : Color.FromArgb(216, 240, 222);
+            banner.ForeColor = real ? Color.White : Theme.Now.IsDark ? Color.FromArgb(150, 230, 176) : Color.FromArgb(18, 82, 40);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys key)
@@ -90,137 +153,176 @@ namespace Mill55
             return base.ProcessCmdKey(ref msg, key);
         }
 
-        static Button Btn(string text, EventHandler click)
+        static FlatButton Btn(string text, EventHandler click, Look look = Look.Plain)
         {
-            var b = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 3, 8, 3), Margin = new Padding(3) };
+            var b = new FlatButton { Text = text, Look = look, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(Theme.Px(8), Theme.Px(3), Theme.Px(8), Theme.Px(3)), Margin = new Padding(Theme.Px(3)) };
             b.Click += click;
             return b;
         }
 
         static FlowLayoutPanel Row(params Control[] c)
         {
-            var f = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
-            foreach (var x in c) { if (x is Label || x is CheckBox) x.Margin = new Padding(3, 9, 3, 3); f.Controls.Add(x); }
+            var f = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+            foreach (var x in c) { x.Anchor = AnchorStyles.Left; f.Controls.Add(x); }
             return f;
         }
 
-        static Label Head(string t) { return new Label { Text = t, AutoSize = true, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Margin = new Padding(3, 12, 3, 4) }; }
+        static Label Head(string t) { return new Label { Text = t, AutoSize = true, Font = Theme.Title, Margin = new Padding(Theme.Px(3), Theme.Px(2), Theme.Px(3), Theme.Px(4)) }; }
+        static Label Words(string t) { return new Label { Text = t, AutoSize = true, Margin = new Padding(Theme.Px(3)), Tag = "muted" }; }
 
-        Control BuildPractice()
+        /// <summary>A card with its controls stacked from the top.</summary>
+        static Card Stack(params Control[] c)
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Padding = new Padding(6) };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320));
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var card = new Card { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top };
+            var t = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Dock = DockStyle.Top };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            foreach (var x in c) t.Controls.Add(x);
+            card.Controls.Add(t);
+            return card;
+        }
 
-            open = Btn("Open program...", delegate { OpenProgram(); });
-            start = Btn("Start", delegate { StartRun(); });
-            pause = Btn("Pause", delegate { if (mill.State == MillState.Running) mill.Pause(); else { string why = mill.Resume(); if (why != null) Say(why); } });
-            stop = Btn("Stop / reset (Esc)", delegate { mill.Stop(); });
-            stop.BackColor = Color.FromArgb(190, 32, 32); stop.ForeColor = Color.White; stop.FlatStyle = FlatStyle.Flat;
-            speedUp.Items.AddRange(new object[] { "Real time", "10x faster", "60x faster" }); speedUp.SelectedIndex = 0;
-            var angled = new CheckBox { Text = "View at an angle", Checked = true, AutoSize = true };
-            angled.CheckedChanged += delegate { view.Angled = angled.Checked; view.Invalidate(); };
-            home = Btn("Home", delegate { Tell(mill.Home()); });
-            var bar = Row(home, open, start, pause, stop, new Label { Text = "Playback:", AutoSize = true }, speedUp, angled);
-            root.Controls.Add(bar, 0, 0); root.SetColumnSpan(bar, 3);
+        static TableLayoutPanel Rows(params RowStyle[] rows)
+        {
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = rows.Length, Margin = Padding.Empty };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            foreach (var r in rows) t.RowStyles.Add(r);
+            return t;
+        }
 
-            var left = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-            left.Controls.Add(stateText); left.Controls.Add(messageText);
-            var pos = new TableLayoutPanel { AutoSize = true, ColumnCount = 4, Margin = new Padding(0, 8, 0, 0) };
-            string[] heads = { "", "From work zero", "On the mill", "" };
-            for (int i = 0; i < 4; i++) pos.Controls.Add(new Label { Text = heads[i], AutoSize = true, ForeColor = SystemColors.GrayText }, i, 0);
-            var zeros = new Button[3];
+        Control BuildHeader()
+        {
+            var t = new Panel { Size = new Size(Theme.Px(1280), Theme.Px(54)), Dock = DockStyle.Fill, Margin = Padding.Empty };
+            pages.Location = new Point(Theme.Px(222), Theme.Px(10));
+            dark.AutoSize = false; dark.Size = new Size(Theme.Px(84), Theme.Px(30)); dark.Location = new Point(Theme.Px(1280 - 94), Theme.Px(12)); dark.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            t.Controls.Add(new LogoMark { Location = new Point(Theme.Px(12), Theme.Px(5)), Size = new Size(Theme.Px(30), Theme.Px(44)) });
+            t.Controls.Add(new Label { Text = "mill55-control", Location = new Point(Theme.Px(44), Theme.Px(10)), Size = new Size(Theme.Px(170), Theme.Px(34)), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 14, FontStyle.Bold) });
+            t.Controls.Add(pages); t.Controls.Add(dark);
+            return t;
+        }
+
+        Control BuildMill()
+        {
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Padding = new Padding(Theme.Px(10), Theme.Px(10), Theme.Px(10), Theme.Px(2)) };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(316))); root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(300)));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Px(74)));
+
+            // Left: where the mill is, and moving it by hand.
+            var pos = new TableLayoutPanel { AutoSize = true, ColumnCount = 4, Margin = Padding.Empty };
+            string[] heads = { "", "Work, mm", "Machine", "" };
+            for (int i = 0; i < 4; i++) pos.Controls.Add(new Label { Text = heads[i], AutoSize = true, Font = Theme.Small, Anchor = AnchorStyles.Right, Tag = "muted" }, i, 0);
+            var zeros = new FlatButton[3];
             for (int i = 0; i < 3; i++)
             {
                 int axis = i;
-                pos.Controls.Add(new Label { Text = "XYZ".Substring(i, 1), AutoSize = true, Font = new Font("Segoe UI", 14, FontStyle.Bold) }, 0, i + 1);
-                workPos[i] = new Label { AutoSize = false, Width = 110, Height = 32, TextAlign = ContentAlignment.MiddleRight, Font = new Font("Consolas", 15, FontStyle.Bold) };
-                machinePos[i] = new Label { AutoSize = false, Width = 75, Height = 32, TextAlign = ContentAlignment.MiddleRight, Font = new Font("Consolas", 10) };
+                pos.Controls.Add(new Label { Text = "XYZ".Substring(i, 1), AutoSize = true, Anchor = AnchorStyles.Left, Font = new Font("Segoe UI Semibold", 14), Margin = Padding.Empty }, 0, i + 1);
+                workPos[i] = new Label { AutoSize = false, Width = Theme.Px(118), Height = Theme.Px(34), Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleRight, Font = new Font("Consolas", 18, FontStyle.Bold) };
+                machinePos[i] = new Label { AutoSize = false, Width = Theme.Px(70), Height = Theme.Px(34), Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleRight, Font = new Font("Consolas", 10), Tag = "muted" };
                 pos.Controls.Add(workPos[i], 1, i + 1); pos.Controls.Add(machinePos[i], 2, i + 1);
                 zeros[i] = Btn("Zero", delegate { P3 z = mill.WorkZero; z[axis] = mill.Position[axis]; mill.WorkZero = z; CheckProgram(); });
+                zeros[i].Padding = new Padding(Theme.Px(1), Theme.Px(1), Theme.Px(1), Theme.Px(1)); zeros[i].Anchor = AnchorStyles.Right;
                 pos.Controls.Add(zeros[i], 3, i + 1);
             }
-            left.Controls.Add(pos);
-            left.Controls.Add(spindleText);
-            left.Controls.Add(Head("Move by hand"));
-            jogStep.Items.AddRange(new object[] { "0.01 mm", "0.1 mm", "1 mm", "10 mm" }); jogStep.SelectedIndex = 2;
-            left.Controls.Add(Row(new Label { Text = "Step", AutoSize = true }, jogStep));
-            var pad = new TableLayoutPanel { AutoSize = true, ColumnCount = 4, RowCount = 3 };
-            var jogs = new System.Collections.Generic.List<Button>();
+
+            var pad = new TableLayoutPanel { AutoSize = true, ColumnCount = 5, RowCount = 3, Margin = Padding.Empty };
+            var jogs = new System.Collections.Generic.List<FlatButton>();
             Action<string, int, int, int, int> add = (t, axis, sign, col, row) =>
             {
-                var j = new Button { Text = t, Size = new Size(56, 38), Margin = new Padding(3) };
+                var j = new FlatButton { Text = t, Size = new Size(Theme.Px(56), Theme.Px(38)), Margin = new Padding(Theme.Px(3)), Font = Theme.Bold };
                 j.Click += delegate { Jog(axis, sign); };
                 pad.Controls.Add(j, col, row); jogs.Add(j);
             };
-            add("Y+", 1, 1, 1, 0); add("X-", 0, -1, 0, 1); add("X+", 0, 1, 2, 1); add("Y-", 1, -1, 1, 2); add("Z+", 2, 1, 3, 0); add("Z-", 2, -1, 3, 2);
-            left.Controls.Add(pad);
-            left.Controls.Add(Head("Spindle by hand"));
-            spindleOn = Btn("On", delegate { Tell(mill.Spindle((double)spindleRpm.Value)); });
+            add("Y+", 1, 1, 1, 0); add("X\u2212", 0, -1, 0, 1); add("X+", 0, 1, 2, 1); add("Y\u2212", 1, -1, 1, 2); add("Z+", 2, 1, 4, 0); add("Z\u2212", 2, -1, 4, 2);
+            pad.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); pad.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); pad.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); pad.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(10)));
+
+            spindleOn = Btn("On", delegate { Tell(mill.Spindle(spindleRpm.Value)); });
             spindleOff = Btn("Off", delegate { Tell(mill.Spindle(0)); });
-            left.Controls.Add(Row(spindleRpm, new Label { Text = "rpm", AutoSize = true }, spindleOn, spindleOff));
-            left.Controls.Add(Head("Speed"));
-            left.Controls.Add(feedText);
-            feed.Width = 270; feed.Dock = DockStyle.None;
             feed.ValueChanged += delegate { mill.FeedOverride = feed.Value / 100.0; feedText.Text = "Feed " + feed.Value + "%"; };
-            left.Controls.Add(feed);
-            changer.CheckedChanged += delegate { practice.SetToolChanger(changer.Checked); CheckProgram(); };
-            left.Controls.Add(changer);
+            changer.CheckedChanged += delegate { practice.SetToolChanger(changer.Checked); ShowChanger(); CheckProgram(); };
             careful.CheckedChanged += delegate { if (Real != null) Real.Careful = careful.Checked; };
-            left.Controls.Add(careful);
-            root.Controls.Add(left, 0, 1);
+
+            var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, AutoScroll = true, Margin = new Padding(0, 0, Theme.Px(10),  0) };
+            left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            left.Controls.Add(Stack(pos));
+            left.Controls.Add(Stack(Head("Move by hand"), Row(jogStep, Words("mm a click")), pad));
+            left.Controls.Add(Stack(Head("Spindle by hand"), spindleText, Row(spindleRpm, Words("rpm"), spindleOn, spindleOff)));
+            left.Controls.Add(Stack(feedText, feed, changer, careful));
+            root.Controls.Add(left, 0, 0);
             idleOnly = zeros.Concat(jogs).Concat(new[] { spindleOn, spindleOff }).ToArray();
 
-            var mid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-            mid.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); mid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-            mid.Controls.Add(view, 0, 0); mid.Controls.Add(progress, 0, 1);
-            root.Controls.Add(mid, 1, 1);
+            // Middle: what it is doing, and the picture. The message has a fixed place so no button ever moves under the mouse.
+            var mid = Rows(new RowStyle(SizeType.Absolute, Theme.Px(26)), new RowStyle(SizeType.Absolute, Theme.Px(40)), new RowStyle(SizeType.AutoSize), new RowStyle(SizeType.Percent, 100), new RowStyle(SizeType.Absolute, Theme.Px(14)));
+            var look = new Choice("Work", "Machine", "Front", "Side", "Top");
+            string[] looks = { "Work", "Machine", "Front", "Side", "Top" };
+            look.Picked += delegate { view.Look(looks[look.SelectedIndex]); };
+            var reset = Btn("Reset", delegate { view.Look(looks[look.SelectedIndex]); });
+            var housing = new Switch { Text = "Housing", Checked = true }; housing.CheckedChanged += delegate { view.ShowHousing = housing.Checked; view.Changed(); };
+            var path = new Switch { Text = "Path", Checked = true }; path.CheckedChanged += delegate { view.ShowPath = path.Checked; view.Changed(); };
+            mid.Controls.Add(stateText, 0, 0); mid.Controls.Add(messageText, 0, 1); mid.Controls.Add(Row(look, reset, housing, path), 0, 2); mid.Controls.Add(view, 0, 3); mid.Controls.Add(progress, 0, 4);
+            root.Controls.Add(mid, 1, 0);
 
-            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-            right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); right.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
-            right.RowStyles.Add(new RowStyle(SizeType.AutoSize)); right.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
-            listing.Font = new Font("Consolas", 9.5f);
+            // Right: the program.
+            var card = new Card { Dock = DockStyle.Fill, Margin = new Padding(Theme.Px(10), 0,  0, Theme.Px(8)) };
+            var right = Rows(new RowStyle(SizeType.AutoSize), new RowStyle(SizeType.Percent, 62), new RowStyle(SizeType.AutoSize), new RowStyle(SizeType.Percent, 38), new RowStyle(SizeType.AutoSize), new RowStyle(SizeType.AutoSize));
+            toolSize.ValueChanged += delegate { view.ToolDiameter = toolSize.Value; if (mill.State == MillState.Ready || mill.State == MillState.Off) view.NewBlock(); else view.Changed(); };
             right.Controls.Add(Head("Program"), 0, 0); right.Controls.Add(listing, 0, 1);
             right.Controls.Add(Head("Check"), 0, 2); right.Controls.Add(findings, 0, 3);
-            root.Controls.Add(right, 2, 1);
+            right.Controls.Add(Row(Words("Tool in picture, mm"), toolSize), 0, 4);
+            right.Controls.Add(Btn("Fresh block in picture", delegate { view.NewBlock(); }), 0, 5);
+            card.Controls.Add(right);
+            root.Controls.Add(card, 2, 0);
+
+            // Bottom: running it. Stop is always in the same corner.
+            open = Btn("Open program...", delegate { OpenProgram(); });
+            home = Btn("Home", delegate { Tell(mill.Home()); });
+            start = Btn("Start", delegate { StartRun(); }, Look.Go);
+            pause = Btn("Pause", delegate { if (mill.State == MillState.Running) mill.Pause(); else { string why = mill.Resume(); if (why != null) Say(why); } }, Look.Accent);
+            stop = Btn("STOP / RESET  (Esc)", delegate { mill.Stop(); }, Look.Stop);
+            foreach (var b in new[] { open, home, start, pause }) { b.AutoSize = false; b.Size = new Size(Theme.Px(b == open ? 140 : 104), Theme.Px(44)); b.Font = Theme.Title; }
+            stop.AutoSize = false; stop.Dock = DockStyle.Fill; stop.Font = new Font("Segoe UI", 13, FontStyle.Bold); stop.Margin = new Padding(Theme.Px(10), Theme.Px(3), 0, Theme.Px(3));
+            var bar = new Card { Dock = DockStyle.Fill, Padding = new Padding(Theme.Px(8), Theme.Px(6), Theme.Px(8), Theme.Px(7)) };
+            var barRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+            barRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); barRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); barRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(292)));
+            barRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var play = Row(Words("Playback"), speedUp); play.Anchor = AnchorStyles.None;
+            barRow.Controls.Add(Row(open, home, start, pause), 0, 0); barRow.Controls.Add(play, 1, 0); barRow.Controls.Add(stop, 2, 0);
+            bar.Controls.Add(barRow);
+            root.Controls.Add(bar, 0, 1); root.SetColumnSpan(bar, 3);
             return root;
         }
 
+        void ShowChanger() { view.Changer = Real == null ? changer.Checked : version.Text.IndexOf("with tool changer", StringComparison.OrdinalIgnoreCase) >= 0; view.Changed(); }
+
         Control BuildConnect()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 12, Padding = new Padding(10) };
-            for (int i = 0; i < 11; i++) root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(Theme.Px(10), Theme.Px(10), Theme.Px(10), Theme.Px(2)) };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (int i = 0; i < 4; i++) root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            Func<string, Label> text = t => new Label { Text = t, AutoSize = true, MaximumSize = new Size(1100, 0), Margin = new Padding(3, 0, 3, 4) };
 
-            root.Controls.Add(Head("1. Choose the network port the mill is plugged into"));
             refresh = Btn("Refresh", delegate { LoadAdapters(); });
             setAddress = Btn("Set address for the mill", delegate { ChangeAddress(true); });
             automatic = Btn("Put back to automatic", delegate { ChangeAddress(false); });
-            adapters.Width = 420; adapters.Dock = DockStyle.None;
+            adapters.Width = Theme.Px(420); adapters.Dock = DockStyle.None;
             adapters.SelectedIndexChanged += delegate { ShowAdapter(); };
-            root.Controls.Add(Row(adapters, refresh, setAddress, automatic));
-            root.Controls.Add(adapterStatus);
-            root.Controls.Add(Head("2. Get EMCO's setup files (once)"));
+            root.Controls.Add(Stack(Head("1. Choose the network port the mill is plugged into"), Row(adapters, refresh, setAddress, automatic), adapterStatus));
+
             getFiles = Btn("Download from EMCO", delegate { DownloadFiles(); });
             pickFiles = Btn("Choose Machine.zip...", delegate { PickFiles(); });
-            root.Controls.Add(Row(getFiles, pickFiles, filesText));
-            root.Controls.Add(Head("3. Connect"));
+            root.Controls.Add(Stack(Head("2. Get EMCO's setup files (once)"), Row(getFiles, pickFiles, filesText)));
+
             version.Items.AddRange(MillSetup.Titles); version.SelectedIndex = 0;
             drive.Items.AddRange(new object[] { "Lenze", "Felderer" }); drive.SelectedIndex = 0;
-            connect = Btn("Connect to the real mill", delegate { ConnectNow(); });
-            root.Controls.Add(Row(new Label { Text = "Machine", AutoSize = true }, version, new Label { Text = "Spindle drive in the cabinet", AutoSize = true }, drive));
-            root.Controls.Add(Row(new Label { Text = "Controller address", AutoSize = true }, host, connect));
-            root.Controls.Add(Head("If connecting fails"));
+            connect = Btn("Connect to the real mill", delegate { ConnectNow(); }, Look.Accent);
+            root.Controls.Add(Stack(Head("3. Connect"), Row(Words("Machine"), version, Words("Spindle drive in the cabinet"), drive), Row(Words("Controller address"), host, connect)));
+
             listen = Btn("Call and listen", delegate { ListenNow(); });
             record = Btn("Start recording", delegate { ToggleRecording(); });
-            root.Controls.Add(Row(listen, record, Btn("Open a recording...", delegate { OpenRecording(); }), Btn("Save log...", delegate { SaveLog(); }), Btn("Open the log folder", delegate { Directory.CreateDirectory(DataFolder); Process.Start(DataFolder); })));
-            root.Controls.Add(text("Listening sends no commands. Recording keeps what passes over the network cable. Every connection is also written to the log folder."));
+            root.Controls.Add(Stack(Head("If connecting fails"),
+                Row(listen, record, Btn("Open a recording...", delegate { OpenRecording(); }), Btn("Save log...", delegate { SaveLog(); }), Btn("Open the log folder", delegate { Directory.CreateDirectory(DataFolder); Process.Start(DataFolder); })),
+                Words("Listening sends no commands. Recording keeps what passes over the network cable. Every connection is also written to the log folder.")));
             ShowFiles();
-            root.Controls.Add(log);
+            var card = new Card { Dock = DockStyle.Fill }; card.Controls.Add(log);
+            root.Controls.Add(card);
             return root;
         }
 
@@ -247,9 +349,9 @@ namespace Mill55
             programName = name;
             mill.Load(program);
             view.Program = program;
+            view.NewBlock();
             listing.BeginUpdate(); listing.Items.Clear();
-            int n = 0;
-            listing.Items.AddRange(program.Lines.Select(l => (object)((++n).ToString().PadLeft(4) + "  " + l)).ToArray());
+            listing.Items.AddRange(program.Lines.Cast<object>().ToArray());
             listing.EndUpdate();
             CheckProgram();
         }
@@ -268,7 +370,7 @@ namespace Mill55
             foreach (var i in program.Issues.Take(200)) sb.AppendLine(i.ToString());
             if (program.Issues.Count == 0) sb.AppendLine("No problems found.");
             findings.Text = sb.ToString();
-            view.Invalidate();
+            view.Changed();
         }
 
         void Tell(string why) { if (why != null) { hint = why; hintUntil = watch.Elapsed.TotalSeconds + 6; } }
@@ -278,23 +380,21 @@ namespace Mill55
         {
             if (Real != null && MessageBox.Show(this, "This starts the real mill.\r\n\r\nIs the work zero set, the tool clear of the vise, and your hand near the red emergency stop?", "Mill 55", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             string why = mill.Start();
-            if (why != null) Say(why);
+            if (why != null) Say(why); else view.NewBlock();
         }
 
         void UseMill(IMill m)
         {
             mill = m; view.Mill = m;
             bool real = m is RealMill;
-            banner.Text = real ? "REAL MILL. The buttons on the Mill tab move the machine. In danger use the red emergency stop on the mill, not this screen."
-                               : "Practice mill. Nothing real moves. To use your machine, go to the \"Connect to the mill\" tab.";
-            banner.BackColor = real ? Color.FromArgb(190, 32, 32) : Color.FromArgb(214, 232, 214);
-            banner.ForeColor = real ? Color.White : Color.FromArgb(20, 60, 20);
+            banner.Text = real ? "REAL MILL. The buttons on the Mill page move the machine. In danger use the red emergency stop on the mill, not this screen."
+                               : "Practice mill. Nothing real moves. To use your machine, open \"Connect to the mill\".";
+            ColourBanner(); ShowChanger();
             speedUp.Enabled = changer.Visible = !real; careful.Visible = real;
             if (real) { speedUp.SelectedIndex = 0; careful.Checked = true; }
             if (feed.Value != 100) feed.Value = 100;
             m.FeedOverride = 1;
             if (program != null) { m.Load(program); CheckProgram(); }
-            view.Invalidate();
         }
 
         void Jog(int axis, int sign)
@@ -309,7 +409,7 @@ namespace Mill55
             double now = watch.Elapsed.TotalSeconds, dt = Math.Min(0.5, now - lastTick);
             lastTick = now;
             double[] rate = { 1, 10, 60 };
-                        mill.Tick(dt * (mill.State == MillState.Running ? rate[Math.Max(0, speedUp.SelectedIndex)] : 1));
+            mill.Tick(dt * (mill.State == MillState.Running ? rate[Math.Max(0, speedUp.SelectedIndex)] : 1));
             for (int i = 0; i < 3; i++)
             {
                 workPos[i].Text = mill.Homed ? (mill.Position[i] - mill.WorkZero[i]).ToString("0.000") : "--";
@@ -321,7 +421,7 @@ namespace Mill55
             string problem = mill.Problem;
             messageText.Text = hint ?? (mill.Message + (problem != null && !mill.Message.Contains(problem.TrimEnd('.')) ? "\r\n" + problem : ""));
             spindleText.Text = mill.Rpm == 0 ? "Spindle off" : "Spindle " + Math.Abs(mill.Rpm).ToString("0") + " rpm" + (mill.Rpm < 0 ? " (reverse)" : "");
-            progress.Value = (int)(mill.Progress * 1000);
+            progress.Value = mill.Progress;
             bool ready = mill.State == MillState.Ready;
             bool byHand = ready || (mill.State == MillState.ToolChange && Real != null);
             foreach (var b in idleOnly) b.Enabled = byHand && mill.Homed;
@@ -334,7 +434,7 @@ namespace Mill55
             if (!ready && (ActiveControl == null || !ActiveControl.Enabled) && Form.ActiveForm == this) stop.Focus();
             int line = mill.CurrentLine - 1;
             if (!ready && line >= 0 && line < listing.Items.Count && listing.SelectedIndex != line) listing.SelectedIndex = line;
-            view.Invalidate();
+            if (millPage.Visible) view.Follow();
         }
 
         // ---- connection ----
@@ -412,7 +512,7 @@ namespace Mill55
                 if (IsDisposed) { m.Dispose(); return; }
                 UseMill(m);
                 Log("Connected to the mill's controller.");
-                tabs.SelectedIndex = 0;
+                pages.SelectedIndex = 0;
             }
             catch (Exception e) { Log("Connecting failed: " + e.Message + " Details are in " + file); if (!IsDisposed) Say("Connecting failed. " + e.Message); }
             connecting = false;
