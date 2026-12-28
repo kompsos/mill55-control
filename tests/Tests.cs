@@ -83,7 +83,10 @@ static class Tests
 
         Picture();
         StockAndNotes(a[0]);
-        Layout();
+        // Windows only lets a window accept dropped files on a thread of this kind.
+        Exception broke = null;
+        var ui = new Thread(() => { try { Layout(); } catch (Exception e) { broke = e; } }); ui.SetApartmentState(ApartmentState.STA); ui.Start(); ui.Join();
+        Ok(broke == null, "the window opens: " + broke);
 
         Console.WriteLine(count - failed + " of " + count + " checks passed");
         return failed;

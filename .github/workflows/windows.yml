@@ -2,6 +2,10 @@ name: Windows
 
 on: [push, pull_request]
 
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -14,6 +18,7 @@ jobs:
       - name: Build
         run: dotnet build src -c Release --nologo
       - name: Run the checks
+        timeout-minutes: 3
         shell: pwsh
         run: |
           $t = New-Item -ItemType Directory "$env:RUNNER_TEMP\checks"
