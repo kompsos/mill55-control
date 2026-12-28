@@ -370,7 +370,7 @@ namespace Mill55
             menu.Items.Add("Go by the program", null, delegate { if (Idle) UseStock(null); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Fresh piece", null, delegate { if (Idle) view.NewBlock(); });
-            more.Click += delegate { menu.Show(more, 0, more.Height); };
+            more.Click += delegate { menu.Show(more, new Point(more.Width, 0), ToolStripDropDownDirection.AboveLeft); };
             sizes.Controls.Add(more, 6, 0);
             toolRow = Row(toolText, toolSize); toolRow.Margin = new Padding(0, Theme.Px(8), 0, 0);
             var picture = Stack(stockText, sizes, toolRow); picture.Margin = new Padding(0, 1, 0, 0); picture.Padding = new Padding(Theme.Px(12), Theme.Px(8), Theme.Px(8), Theme.Px(9));
