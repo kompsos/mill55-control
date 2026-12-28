@@ -266,7 +266,7 @@ namespace Mill55
         Control BuildPosition(FlatButton[] zeros)
         {
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 4, Margin = new Padding(0, 0, 0, 1), Padding = new Padding(Theme.Px(12), Theme.Px(6), Theme.Px(12), Theme.Px(8)), Tag = "own", BackColor = Theme.Display };
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(27))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(130))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(27))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(124))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             Func<string, Font, Color, Label> say = (text, font, color) => new Label { Text = text, AutoSize = true, Font = font, ForeColor = color, BackColor = Theme.Display, Margin = Padding.Empty, Tag = "own" };
             var a = workHead; a.Text = "Work, mm"; a.AutoSize = true; a.Font = Theme.Small; a.ForeColor = Theme.DisplayMuted; a.BackColor = Theme.Display; a.Margin = Padding.Empty; a.Tag = "own";
             var b = say("Machine", Theme.Small, Theme.DisplayMuted);
@@ -281,7 +281,7 @@ namespace Mill55
                 machinePos[i] = new Digits { Dock = DockStyle.Fill, Height = Theme.Px(38), Font = Theme.Din(10.5f) };
                 zeros[i] = Btn("Zero " + name, delegate { SetZero(axis, 0); }, Look.Display);
                 tips.SetToolTip(zeros[i], "Make this spot " + name + " zero. To type another number, click the number itself.");
-                zeros[i].Margin = new Padding(Theme.Px(12), 0, 0, 0); zeros[i].Anchor = AnchorStyles.Right; zeros[i].Tag = "own"; zeros[i].BackColor = Theme.Display;
+                zeros[i].Margin = new Padding(Theme.Px(8), 0, 0, 0); zeros[i].Anchor = AnchorStyles.Right; zeros[i].Tag = "own"; zeros[i].BackColor = Theme.Display;
                 t.Controls.Add(letter, 0, i + 1); t.Controls.Add(workPos[i], 1, i + 1); t.Controls.Add(machinePos[i], 2, i + 1); t.Controls.Add(zeros[i], 3, i + 1);
             }
             return t;
@@ -357,7 +357,7 @@ namespace Mill55
             for (int i = 0; i < 3; i++)
             {
                 int axis = i;
-                stockBox[i] = new TextBox { Width = Theme.Px(54), BorderStyle = BorderStyle.FixedSingle, TextAlign = HorizontalAlignment.Right, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, Theme.Px(8), 0) };
+                stockBox[i] = new TextBox { Width = Theme.Px(54), BorderStyle = BorderStyle.FixedSingle, TextAlign = HorizontalAlignment.Right, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, Theme.Px(5), 0) };
                 stockBox[i].Leave += delegate { TypedStock(axis); };
                 stockBox[i].KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { TypedStock(axis); stockBox[axis].SelectAll(); e.SuppressKeyPress = true; } };
                 var name = Words("XYZ".Substring(i, 1)); name.Anchor = AnchorStyles.Left; name.Margin = new Padding(0, 0, Theme.Px(4), 0);

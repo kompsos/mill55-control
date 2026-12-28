@@ -174,13 +174,21 @@ namespace Mill55
     /// <summary>A number with every digit in its own place, so it doesn't shiver while it counts.</summary>
     public class Digits : Control
     {
+        /// <summary>The room for one digit. Measured as a row of ten, because measuring one alone can come out twice too wide on Windows.</summary>
+        public static int Cell(Font font)
+        {
+            int widest = 0;
+            for (char c = '0'; c <= '9'; c++) widest = Math.Max(widest, TextRenderer.MeasureText(new string(c, 10), font, new Size(9999, 999), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width);
+            return (widest + 9) / 10;
+        }
+
         public Digits() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); TabStop = false; Margin = Padding.Empty; Tag = "own"; }
         protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; g.Clear(BackColor);
             const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter;
-            int cell = 0; for (char c = '0'; c <= '9'; c++) cell = Math.Max(cell, TextRenderer.MeasureText(g, c.ToString(), Font, Size.Empty, f).Width);
+            int cell = Cell(Font);
             int x = Width;
             for (int i = Text.Length - 1; i >= 0; i--)
             {
