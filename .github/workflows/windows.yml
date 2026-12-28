@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build
         run: dotnet build src -c Release --nologo
       - name: Run the checks
@@ -40,7 +40,7 @@ jobs:
           echo "::notice::Window '$($p.MainWindowTitle)', closed early: $($p.HasExited), screen $($s.Width)x$($s.Height)"
           if ($p.HasExited) { exit 1 }
           Stop-Process $p
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: window
           path: ${{ runner.temp }}/window.png

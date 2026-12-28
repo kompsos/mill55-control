@@ -83,6 +83,7 @@ static class Tests
 
         Picture();
         StockAndNotes(a[0]);
+        Layout();
 
         Console.WriteLine(count - failed + " of " + count + " checks passed");
         return failed;
@@ -147,6 +148,36 @@ static class Tests
         keep.Opened("c:\\A=B\\8.nc"); keep = new Settings(file);
         Ok(keep["theme"] == "dark" && keep.Recent.Count == 8 && keep.Recent[0] == "c:\\A=B\\8.nc" && keep.Recent.Count(r => r.EndsWith("8.nc")) == 1, "settings read back");
         Ok(keep.Stock("C:\\a=b\\11.nc") == "stock11" && keep.Stock("C:\\a=b\\1.nc") == null, "stock kept for recent programs only");
+    }
+
+    // every word on the window has room, with the fonts this PC really has
+    static void Layout()
+    {
+        using (var f = new MainForm())
+        {
+            f.StartPosition = System.Windows.Forms.FormStartPosition.Manual; f.Location = new System.Drawing.Point(0, 0); f.Show();
+            foreach (var size in new[] { f.Size, f.MinimumSize })
+            {
+                f.Size = size; System.Windows.Forms.Application.DoEvents();
+                Fits(f, size.Width + " x " + size.Height);
+            }
+            f.Close();
+        }
+    }
+
+    static void Fits(System.Windows.Forms.Control parent, string when)
+    {
+        foreach (System.Windows.Forms.Control c in parent.Controls)
+        {
+            if (!c.Visible || c.Width == 0) continue;
+            Fits(c, when);
+            bool button = c is FlatButton, label = c is System.Windows.Forms.Label && ((System.Windows.Forms.Label)c).MaximumSize.Width == 0;
+            if (c.Text.Length == 0 || !(button || label)) continue;
+            int wide = c.Text.Split('\n').Max(t => System.Windows.Forms.TextRenderer.MeasureText(t.Trim(), c.Font, new System.Drawing.Size(9999, 99), System.Windows.Forms.TextFormatFlags.NoPadding).Width);
+            bool wraps = label && c.Height > c.Font.Height * 2 - 2;
+            if (!wraps && wide > c.Width) Ok(false, when + ": \"" + c.Text + "\" needs " + wide + ", has " + c.Width); else count++;
+            if (button && (c.Right > parent.ClientSize.Width + 1 || c.Bottom > parent.ClientSize.Height + 1) && !(parent is System.Windows.Forms.ScrollableControl && ((System.Windows.Forms.ScrollableControl)parent).AutoScroll)) Ok(false, when + ": \"" + c.Text + "\" is cut off at the edge");
+        }
     }
 
     static byte[] Stl(P3 a, P3 b)

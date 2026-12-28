@@ -9,7 +9,7 @@
 
 A Windows app for running an EMCO Concept Mill 55 desktop CNC mill from a Windows 10 or 11 PC, through the mill's original electronics and network cable.
 
-> **Beta. Not yet tried on a real mill.** It opens on Windows 10, but its tests have only run on Linux (under Mono), against a simulated mill. A CNC mill can injure you and break itself. Read [First try on the mill](docs/FIRST-TRY.md) before you connect, and keep a hand on the red emergency stop. The app is not a safety device.
+> **Beta. Not yet tried on a real mill.** It opens on Windows 10, and its checks pass on Windows and Linux, but only against a simulated mill. A CNC mill can injure you and break itself. Read [First try on the mill](docs/FIRST-TRY.md) before you connect, and keep a hand on the red emergency stop. The app is not a safety device.
 
 This is an independent project. It is not made, approved or supported by EMCO. "EMCO", "Concept Mill" and "WinNC" belong to their owner and are used here only to say which machine the app is for.
 
@@ -71,7 +71,7 @@ You need the .NET SDK. The checks also need Mono and Python 3.
     dotnet build src -c Release
     sh tests/run.sh
 
-This runs about 160 checks on the G-code reader, the practice mill, the stock and its warnings, the 3D picture and the network parts. The real-mill link had 74 more checks against a simulated mill. That simulator needs EMCO's own software, so it isn't included.
+This runs about 300 checks on the G-code reader, the practice mill, the stock and its warnings, the 3D picture and the network parts. The real-mill link had 74 more checks against a simulated mill. That simulator needs EMCO's own software, so it isn't included.
 
 ## More
 
