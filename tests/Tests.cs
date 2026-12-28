@@ -185,6 +185,13 @@ static class Tests
         {
             if (!c.Visible || c.Width == 0) continue;
             Fits(c, when);
+            if (c is Digits)
+            {
+                // Every digit gets the width of the widest one, and the point half of that.
+                string longest = c.Font.Size > 15 ? "-188.888" : "188.888";
+                int cell = "0123456789".Max(ch => System.Windows.Forms.TextRenderer.MeasureText(ch.ToString(), c.Font, System.Drawing.Size.Empty, System.Windows.Forms.TextFormatFlags.NoPadding).Width), w = cell * (longest.Length - 1) + cell / 2;
+                Ok(w <= c.Width, when + ": the position " + longest + " needs " + w + ", has " + c.Width);
+            }
             bool button = c is FlatButton, label = c is System.Windows.Forms.Label && ((System.Windows.Forms.Label)c).MaximumSize.Width == 0;
             if (c.Text.Length == 0 || !(button || label)) continue;
             int wide = c.Text.Split('\n').Max(t => System.Windows.Forms.TextRenderer.MeasureText(t.Trim(), c.Font, new System.Drawing.Size(9999, 99), System.Windows.Forms.TextFormatFlags.NoPadding).Width);
