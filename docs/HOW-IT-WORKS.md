@@ -1,0 +1,39 @@
+# How it works
+
+## The parts
+
+    G-code file -> program reader -> list of steps -> mill link -> network -> mill's controller -> motors
+
+The mill has its own computer inside, the controller. It times the motor steps and watches the door, the emergency stop and the ends of travel. The PC doesn't drive the motors. It sends the controller moves and reads back what happens.
+
+| File | Job |
+|---|---|
+| `src/Gcode.cs` | Reads G-code and turns it into steps. Splits arcs into short lines within 0.01 mm |
+| `src/Mill.cs` | `IMill`, the list of things any mill must do, and the practice mill |
+| `src/RealMill.cs` | The network link to the real controller |
+| `src/Net.cs` | Finds the network port and sets its address. Can also listen and record |
+| `src/Capture.cs` | Reads network recordings, for finding faults |
+| `src/ToolpathView.cs` | Draws the path |
+| `src/MainForm.cs` | The window |
+
+The screen only talks to `IMill`, so the practice mill and the real mill use the same buttons.
+
+## Connecting
+
+1. The PC opens a TCP connection to the controller.
+2. The controller asks for its setup files. The app sends the ones from EMCO's `Machine.zip`, plus a short options file with the machine version and spindle drive.
+3. The controller reports its travel limits. From then on, both sides exchange short messages.
+
+## Running a program
+
+- The app checks that the whole program fits in the travel before it starts.
+- It sends moves a little ahead, about two seconds' worth, so the mill never waits. A single long move can last longer than that.
+- It splits the program at each tool change or programmed pause. The controller is idle in between, so the door can be opened.
+- After a tool change it goes back up first, then across, then down.
+
+## When something goes wrong
+
+- **Door or emergency stop:** the controller stops the mill, and the app shows why. After an emergency stop you have to home again.
+- **App closed:** in the simulation the axes stopped within about a second.
+- **Cable pulled or PC frozen:** the controller isn't told, so the mill can finish the moves it already has. Use the emergency stop.
+- Every connection is written to a log in `%LOCALAPPDATA%\Mill55\logs`.
