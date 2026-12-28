@@ -2,7 +2,7 @@
 
 ## 0.5.1-beta.1
 
-- Fixes the position display on Windows. The digits were spread too far apart, so the first digits of a long number could be cut off. This was in 0.4.0 and 0.5.0. Don't use those versions on a mill.
+- Fixes the position display on Windows. The digits were spread too far apart, so the first digits of a long number could be cut off. The same measuring was in every version from 0.3.0 to 0.5.0. Don't use those versions on a mill.
 - Fixes a few letters and a button that were slightly cut off on Windows.
 - The checks now run on Windows as well, with every push.
 
