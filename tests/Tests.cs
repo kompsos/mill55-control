@@ -166,7 +166,7 @@ static class Tests
     {
         // Inside another window, so a small screen doesn't squeeze it.
         using (var outer = new System.Windows.Forms.Form { StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new System.Drawing.Point(0, 0) })
-        using (var f = new MainForm { TopLevel = false, MaximumSize = new System.Drawing.Size(4000, 3000) })
+        using (var f = new MainForm { TopLevel = false, FormBorderStyle = System.Windows.Forms.FormBorderStyle.None })
         {
             var usual = f.Size;
             outer.Controls.Add(f); step = "show"; outer.Show(); f.Show(); f.WindowState = System.Windows.Forms.FormWindowState.Normal;
@@ -189,8 +189,7 @@ static class Tests
             {
                 // Every digit gets the width of the widest one, and the point half of that.
                 string longest = c.Font.Size > 15 ? "-188.888" : "188.888";
-                int one = System.Windows.Forms.TextRenderer.MeasureText("8", c.Font, System.Drawing.Size.Empty, System.Windows.Forms.TextFormatFlags.NoPadding | System.Windows.Forms.TextFormatFlags.SingleLine).Width, cell = Digits.Cell(c.Font), w = cell * (longest.Length - 1) + cell / 2;
-                if (c.Font.Size > 15 && one > cell + 2) Console.WriteLine("one digit alone measures " + one + ", in a row " + cell + ", passed on");
+                int cell = Digits.Cell(c.Font), w = cell * (longest.Length - 1) + cell / 2;
                 Ok(w <= c.Width, when + ": the position " + longest + " needs " + w + ", has " + c.Width);
             }
             bool button = c is FlatButton, label = c is System.Windows.Forms.Label && ((System.Windows.Forms.Label)c).MaximumSize.Width == 0;

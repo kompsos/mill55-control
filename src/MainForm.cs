@@ -97,7 +97,7 @@ namespace Mill55
             body.Controls.Add(millPage); body.Controls.Add(connectPage);
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, Tag = "lines" };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Px(48))); root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Px(27))); root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Px(48))); root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.Px(25))); root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.Controls.Add(BuildHeader(), 0, 0); root.Controls.Add(banner, 0, 1); root.Controls.Add(body, 0, 2);
             Controls.Add(root);
             pages.Picked += delegate { ShowPage(); };
@@ -266,7 +266,7 @@ namespace Mill55
         Control BuildPosition(FlatButton[] zeros)
         {
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 4, Margin = new Padding(0, 0, 0, 1), Padding = new Padding(Theme.Px(12), Theme.Px(6), Theme.Px(12), Theme.Px(8)), Tag = "own", BackColor = Theme.Display };
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(27))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(124))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(25))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(128))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             Func<string, Font, Color, Label> say = (text, font, color) => new Label { Text = text, AutoSize = true, Font = font, ForeColor = color, BackColor = Theme.Display, Margin = Padding.Empty, Tag = "own" };
             var a = workHead; a.Text = "Work, mm"; a.AutoSize = true; a.Font = Theme.Small; a.ForeColor = Theme.DisplayMuted; a.BackColor = Theme.Display; a.Margin = Padding.Empty; a.Tag = "own";
             var b = say("Machine", Theme.Small, Theme.DisplayMuted);
@@ -275,7 +275,7 @@ namespace Mill55
             {
                 int axis = i; string name = "XYZ".Substring(i, 1);
                 var letter = say(name, Theme.Din(16, FontStyle.Bold), Theme.DisplayText); letter.Anchor = AnchorStyles.Left;
-                workPos[i] = new Digits { Dock = DockStyle.Fill, Height = Theme.Px(38), Font = Theme.Din(21) };
+                workPos[i] = new Digits { Dock = DockStyle.Fill, Height = Theme.Px(38), Font = Theme.Din(19) };
                 workPos[i].Cursor = Cursors.Hand; tips.SetToolTip(workPos[i], "Click to type what " + name + " is here");
                 workPos[i].Click += delegate { AskZero(axis); };
                 machinePos[i] = new Digits { Dock = DockStyle.Fill, Height = Theme.Px(38), Font = Theme.Din(10.5f) };

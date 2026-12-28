@@ -1,5 +1,11 @@
 # Changes
 
+## 0.5.1-beta.1
+
+- Fixes the position display on Windows. The digits were spread too far apart, so the first digits of a long number could be cut off. This was in 0.4.0 and 0.5.0. Don't use those versions on a mill.
+- Fixes a few letters and a button that were slightly cut off on Windows.
+- The checks now run on Windows as well, with every push.
+
 ## 0.5.0-beta.1
 
 - Set the size of the stock in the picture, in X, Y and Z. It can be solid, a tube, or a shape from an STL file. The app remembers it for each program.
