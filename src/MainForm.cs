@@ -364,7 +364,7 @@ namespace Mill55
                 sizes.Controls.Add(name, 2 * i, 0); sizes.Controls.Add(stockBox[i], 2 * i + 1, 0);
             }
             var more = Btn("More", delegate { }); more.Margin = Padding.Empty;
-            var menu = new ContextMenuStrip { Renderer = new MenuLook() };
+            var menu = new ContextMenuStrip { Renderer = new MenuLook(), ShowImageMargin = false, Font = Theme.Normal };
             menu.Items.Add("Tube wall and work zero...", null, delegate { EditStock(); });
             menu.Items.Add("Shape from an STL file...", null, delegate { PickStl(); });
             menu.Items.Add("Go by the program", null, delegate { if (Idle) UseStock(null); });
@@ -518,7 +518,7 @@ namespace Mill55
 
         void ShowRecent()
         {
-            var menu = new ContextMenuStrip { Renderer = new MenuLook() };
+            var menu = new ContextMenuStrip { Renderer = new MenuLook(), ShowImageMargin = false, Font = Theme.Normal };
             foreach (string path in settings.Recent)
             {
                 string p = path;
