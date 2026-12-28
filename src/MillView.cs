@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace Mill55
@@ -19,7 +20,8 @@ namespace Mill55
         public Program55 Program;
         public bool Fits = true;
         public bool ShowHousing = true, ShowPath = true, Changer;
-        public double ToolDiameter = 6;
+        public double ToolDiameter = 6;                     // for tools the program gives no size for
+        public Stock Shape;                                 // what the stock looks like before cutting, or null to work it out from the program
 
         public Stock Block { get { return stock; } }
 
@@ -31,9 +33,12 @@ namespace Mill55
         readonly Renderer renderer = new Renderer();
         readonly Camera camera = new Camera();
         readonly Timer settle = new Timer { Interval = 160 };
-        readonly Part housing, floor, body, saddle, table, head, spindle, drum, tool, work, vise;
+        readonly Part housing, floor, body, saddle, table, head, spindle, drum, tool, vise;
+        readonly List<Part> work = new List<Part>();
         readonly List<Line3> path = new List<Line3>();
-        double toolShown = -1, extraShown = double.NaN, spin, cost;
+        ToolInfo current = new ToolInfo();                  // the tool in the spindle
+        ToolInfo toolShown;
+        double extraShown = double.NaN, spin, cost;
         P3 viseShown = new P3(double.NaN, 0, 0);
         bool pathStale = true, crisp, workChanged = true;
         int doneLine;
@@ -56,7 +61,6 @@ namespace Mill55
             spindle = new Part { Mesh = Nose() };
             drum = new Part { Mesh = Drum() };
             tool = new Part { Mesh = new Mesh() };
-            work = new Part { Mesh = new Mesh() };
             vise = new Part { Mesh = new Mesh() };
             settle.Tick += delegate { settle.Stop(); crisp = true; Invalidate(); };
             Look("Work");
@@ -148,17 +152,23 @@ namespace Mill55
         }
 
         /// <summary>Holder and end mill; the zero is the tip. The stripes make the turning visible.</summary>
-        static Mesh Tool(double diameter, double length)
+        static Mesh Tool(ToolInfo t, double length)
         {
             var m = new Mesh();
-            double r = diameter / 2, holder = Math.Max(12, length - 45);
+            double r = t.Diameter / 2, point = Math.Min(t.Rise(r), length / 3), holder = Math.Max(12, length - 45);
             for (int i = 0; i < 16; i++)
                 for (int k = 0; k < 8; k++)
                 {
-                    double z0 = holder * k / 8, z1 = holder * (k + 1) / 8, a = i * Math.PI / 8 + k * 0.45, b = a + Math.PI / 8;
+                    double z0 = point + (holder - point) * k / 8, z1 = point + (holder - point) * (k + 1) / 8, a = i * Math.PI / 8 + k * 0.45, b = a + Math.PI / 8;
                     int c = i % 8 < 4 ? C(226, 206, 128) : C(120, 104, 52);
                     m.Quad(new V3(r * Math.Cos(a), r * Math.Sin(a), z0), new V3(r * Math.Cos(b), r * Math.Sin(b), z0), new V3(r * Math.Cos(b + 0.45), r * Math.Sin(b + 0.45), z1), new V3(r * Math.Cos(a + 0.45), r * Math.Sin(a + 0.45), z1), c);
-                    if (k == 0) m.Add(new V3(0, 0, 0), new V3(r * Math.Cos(b), r * Math.Sin(b), 0), new V3(r * Math.Cos(a), r * Math.Sin(a), 0), C(150, 134, 80));
+                    if (k > 0) continue;
+                    // The end: flat, round or pointed.
+                    for (int e = 0; e < 4; e++)
+                    {
+                        double ra = r * Math.Sin(e * Math.PI / 8), rb = r * Math.Sin((e + 1) * Math.PI / 8), ha = Math.Min(point, t.Rise(ra)), hb = Math.Min(point, t.Rise(rb));
+                        m.Quad(new V3(ra * Math.Cos(b), ra * Math.Sin(b), ha), new V3(ra * Math.Cos(a), ra * Math.Sin(a), ha), new V3(rb * Math.Cos(a), rb * Math.Sin(a), hb), new V3(rb * Math.Cos(b), rb * Math.Sin(b), hb), t.Tip == Tip.Flat ? C(150, 134, 80) : c);
+                    }
                 }
             m.Cone(0, 0, holder, holder + 5, Math.Max(r + 2, 11), Math.Max(r + 4, 14), Iron);
             m.Cylinder(0, 0, holder + 5, Math.Max(holder + 6, length - 16), Math.Max(r + 4, 14), Iron);
@@ -176,7 +186,9 @@ namespace Mill55
             if (y1 - y0 > 110 || low < 14) { m.Box(s.X0 + at.X + 3, y0 + 3, 0, s.X1 + at.X - 3, y1 - 3, low, Iron); return m; }
             double grip = Math.Max(low + 2, Math.Min(low + 9, at.Z + s.Lowest - 1.5)), w = Math.Min(60, Math.Max(35, (s.X1 - s.X0) / 2));
             m.Box(x - w, y0 - 30, 0, x + w, y1 + 34, 13, Dark);
-            m.Box(x - w * 0.7, y0, 13, x + w * 0.7, y1, low, Iron);
+            // Under a job that cuts right through, the stock rests on two strips with open space between.
+            if (s.Lowest < s.Bottom - 0.01) m.Box(x - w, y0, 13, x + w, y0 + 4, low, Iron).Box(x - w, y1 - 4, 13, x + w, y1, low, Iron);
+            else m.Box(x - w * 0.7, y0, 13, x + w * 0.7, y1, low, Iron);
             m.Box(x - w, y0 - 18, 13, x + w, y0 - 3, grip, Red).Box(x - w, y0 - 3, 13, x + w, y0, grip, Steel);
             m.Box(x - w, y1 + 3, 13, x + w, y1 + 22, grip, Red).Box(x - w, y1, 13, x + w, y1 + 3, grip, Steel);
             return m;
@@ -199,20 +211,43 @@ namespace Mill55
         /// <summary>Puts a fresh block in the vise.</summary>
         public void NewBlock()
         {
-            stock = Stock.For(Program, ToolDiameter);
+            stock = Shape != null ? Shape.Copy() : Stock.For(Program, ToolDiameter);
+            FindTool();
             if (mill != null) anchor = mill.WorkZero;
             pathStale = workChanged = true; doneLine = 0;
             Changed();
         }
 
+        public ToolInfo CurrentTool { get { return current; } }
+
+        /// <summary>The tool the program has asked for by the line the mill is on.</summary>
+        void FindTool()
+        {
+            if (changesOf != Program) { changesOf = Program; changes = Program == null ? new Op[0] : Program.Ops.Where(o => o.Kind == OpKind.ToolChange).ToArray(); }
+            int number = 0; bool idle = mill == null || mill.State == MillState.Ready || mill.State == MillState.Off;
+            foreach (var o in changes)
+            {
+                if (number != 0 && (idle || o.Line > mill.CurrentLine)) break;
+                number = o.Tool;
+            }
+            ToolInfo t;
+            if (Program == null || !Program.Notes.Tools.TryGetValue(number, out t)) t = new ToolInfo { Number = number, Diameter = ToolDiameter };
+            if (t.Number != current.Number || t.Diameter != current.Diameter || t.Tip != current.Tip) current = t;
+            toolLine = mill == null ? 0 : mill.CurrentLine;
+        }
+        int toolLine;
+        Program55 changesOf;
+        Op[] changes = new Op[0];
+
         /// <summary>For display settings: draw again soon.</summary>
-        public void Changed() { pathStale = true; crisp = false; seen = ""; Invalidate(); }
+        public void Changed() { FindTool(); pathStale = true; crisp = false; seen = ""; Invalidate(); }
 
         void Swept(P3 a, P3 b)
         {
             if (stock == null || mill == null || mill.State == MillState.Ready || mill.State == MillState.Off) return;
             // From the work zero of this moment, because that is what the program's positions mean.
-            stock.Cut(a - mill.WorkZero, b - mill.WorkZero, ToolDiameter);
+            if (toolLine != mill.CurrentLine) FindTool();
+            stock.Cut(a - mill.WorkZero, b - mill.WorkZero, current);
         }
 
         /// <summary>Call this often. It draws only when something moved.</summary>
@@ -229,6 +264,7 @@ namespace Mill55
             if (!(mill is PracticeMill) && mill.Homed && mill.State == MillState.Running) Swept(last, p);
             last = p;
             if (mill.Rpm != 0) spin += Math.Sign(mill.Rpm) * -(0.25 + Math.Min(0.45, Math.Abs(mill.Rpm) / 5000));
+            if (toolLine != mill.CurrentLine) FindTool();
             string now = p.X.ToString("0.000") + p.Y.ToString("0.000") + p.Z.ToString("0.000") + mill.WorkZero.Z + mill.State + mill.CurrentLine + (mill.Rpm != 0 ? spin.ToString() : "") + mill.Travel.Z + mill.Homed;
             if (now == seen) return;
             seen = now; crisp = false; Invalidate();
@@ -287,7 +323,7 @@ namespace Mill55
             int rapid = Theme.Now.Rapid.ToArgb() & 0xFFFFFF, cut = (Fits ? Theme.Now.Cut : Theme.Now.Bad).ToArgb() & 0xFFFFFF, done = Theme.Now.Good.ToArgb() & 0xFFFFFF;
             foreach (var o in Program.Ops)
                 if (o.Kind == OpKind.Move && o.Drawable)
-                    path.Add(new Line3 { A = new V3(o.From.X, o.From.Y, o.From.Z + 0.15), B = new V3(o.To.X, o.To.Y, o.To.Z + 0.15), Dashed = o.Rapid, Color = !idle && o.Line < doneLine ? done : o.Rapid ? rapid : cut });
+                    path.Add(new Line3 { A = new V3(o.From.X, o.From.Y, o.From.Z + 0.15), B = new V3(o.To.X, o.To.Y, o.To.Z + 0.15), Dashed = o.Rapid, Faint = idle || o.Line >= doneLine, Color = !idle && o.Line < doneLine ? done : o.Rapid ? rapid : cut });
         }
 
         IList<Part> Place(out V3 work0)
@@ -297,7 +333,7 @@ namespace Mill55
             P3 zero = anchor - new P3(t.X / 2, t.Y / 2, 0);
             double extra = mill.State == MillState.Ready || mill.State == MillState.Off ? 0 : mill.WorkZero.Z - anchor.Z;   // a longer tool after a tool change
             double nose = p.Z + NoseAtBottom;
-            if (toolShown != ToolDiameter || extraShown != extra) { tool.Mesh = Tool(ToolDiameter, Math.Max(25, NoseAtBottom + extra)); toolShown = ToolDiameter; extraShown = extra; }
+            if (toolShown != current || extraShown != extra) { tool.Mesh = Tool(current, Math.Max(25, NoseAtBottom + extra)); toolShown = current; extraShown = extra; }
 
             var list = new List<Part> { body, saddle, table, tool };
             bool above = camera.Pitch > 1.25;                              // from straight above, the head would only hide the work
@@ -310,11 +346,12 @@ namespace Mill55
             work0 = onTable + new V3(zero.X, zero.Y, zero.Z);
             if (stock != null)
             {
-                if (stock.Changed || workChanged) work.Mesh = stock.Mesh;
+                var meshes = stock.Meshes;
+                while (work.Count < meshes.Count) work.Add(new Part());
+                for (int i = 0; i < meshes.Count; i++) { work[i].Mesh = meshes[i]; work[i].At = work0; list.Add(work[i]); }
                 if (workChanged || (viseShown - zero).Length > 1e-9 || double.IsNaN(viseShown.X)) { vise.Mesh = Vise(stock, zero); viseShown = zero; }
                 workChanged = false;
-                work.At = work0; vise.At = onTable;
-                list.Add(work); list.Add(vise);
+                vise.At = onTable; list.Add(vise);
             }
             return list;
         }

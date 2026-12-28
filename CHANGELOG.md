@@ -1,5 +1,19 @@
 # Changes
 
+## 0.5.0-beta.1
+
+- Set the size of the stock in the picture, in X, Y and Z. It can be solid, a tube, or a shape from an STL file. The app remembers it for each program.
+- Tries the program on the stock before you start, and warns about fast moves that go through it.
+- Uses each tool's own size and tip when the program gives them.
+- Millimetres or inches.
+- Click a position to type what it is. "X0 Y0" raises the tool all the way and moves over the work zero.
+- Offers to load the program again when it has been saved again. Recent programs, and dropping a file on the window.
+- Shows the time left while a program runs, and the name of the tool to put in.
+- Click a warning to see its line.
+- The Fusion post processor is now included.
+- The code that sends commands to the real mill hasn't changed.
+- Still not tried on a real mill.
+
 ## 0.4.0-beta.1
 
 - Redrawn to look like a machine's control panel. The position is on a dark display, the keys look like keys, and thin lines divide the window instead of rounded boxes.

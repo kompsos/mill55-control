@@ -24,9 +24,10 @@ If it doesn't connect, press "Open the log folder" and send the newest file.
 2. Press Home. Z must go **up** first. Then X and Y move. If any axis goes the wrong way or keeps pushing at the end, hit the emergency stop.
 3. Set the step to 1 mm and press each arrow once. Check the direction, and measure one 10 mm move on each axis.
 4. Move slowly toward each end of travel in small steps. This mill's own calibration was lost with the old PC, so the end limits may be off by some millimetres. Stop before anything touches.
-5. Turn the spindle on at 500 rpm. It must turn clockwise seen from above. Turn it off.
-6. While the spindle turns, press "Stop / reset". Then test the emergency stop the same way. After an emergency stop you have to home again.
-7. Run a short program in the air, well above the vise. Only then cut something soft.
+5. Move away from the work zero and press "X0 Y0". Z must go all the way up before X and then Y move.
+6. Turn the spindle on at 500 rpm. It must turn clockwise seen from above. Turn it off.
+7. While the spindle turns, press "Stop / reset". Then test the emergency stop the same way. After an emergency stop you have to home again.
+8. Run a short program in the air, well above the vise. Only then cut something soft.
 
 ## Not covered yet
 - Automatic tool changer: the app stops and asks you to change the tool by hand. The tool changer versions in the list have not been tested, even in simulation.

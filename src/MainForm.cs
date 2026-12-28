@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -19,6 +20,13 @@ namespace Mill55
         RealMill Real { get { return mill as RealMill; } }
         Program55 program;
         string programName;
+        string programPath;                 // null for the built-in example
+        DateTime programTime, seenTime;     // when the open file was last saved, and the newest save seen on disk
+        StockSize typedStock;               // the stock typed in the app, or null
+        string stockFile;                   // the STL the shape came from, or null
+        List<Issue> warnings = new List<Issue>();
+        CancellationTokenSource checking;
+        readonly Settings settings = new Settings(Path.Combine(DataFolder, "settings.txt"));
         string travelProblem;
 
         readonly MillView view = new MillView { Dock = DockStyle.Fill, Margin = Padding.Empty };
@@ -32,14 +40,19 @@ namespace Mill55
         readonly Label spindleText = Side("Off");
         readonly ProgressLine progress = new ProgressLine { Dock = DockStyle.Fill, Margin = Padding.Empty };
         readonly Choice jogStep = new Choice("0.01", "0.1", "1", "10") { SelectedIndex = 2 };
-        readonly Label jogText = new Label { Dock = DockStyle.Fill, Margin = Padding.Empty, Text = "1 mm", TextAlign = ContentAlignment.MiddleCenter, Tag = "muted" };
+        readonly Choice units = new Choice("mm", "inch");
+        readonly TextBox[] stockBox = new TextBox[3];
+        readonly Label stockText = new Label { AutoSize = false, AutoEllipsis = true, Dock = DockStyle.Fill, Height = Theme.Px(20), Margin = new Padding(0, 0, 0, Theme.Px(8)), Tag = "muted" };
+        readonly Label toolText = Words("Tool in picture, mm"), workHead = new Label(), stepText = Words("Step, mm");
+        FlatButton reload, recent;
+        Control toolRow;
         readonly Choice speedUp = new Choice("1x", "10x", "60x");
         readonly Slider feed = new Slider { Minimum = 10, Maximum = 150, Value = 100, Dock = DockStyle.Fill, Margin = Padding.Empty };
         readonly Label feedText = Side("100%");
         readonly Tick changer = new Tick { Text = "Tool changer fitted", Checked = true };
         readonly Tick careful = new Tick { Text = "Careful: slow fast moves", Checked = true, Visible = false };
         readonly NumberBox spindleRpm = new NumberBox(150, 3500, 50, 500, Theme.Px(108));
-        readonly NumberBox toolSize = new NumberBox(0.5, 40, 0.5, 6, Theme.Px(92));
+        readonly NumberBox toolSize = new NumberBox(0.5, 40, 0.5, 6, Theme.Px(110));
         readonly Label banner = new Label { Dock = DockStyle.Fill, Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(Theme.Px(9), 0, 0, 0), Tag = "own" };
         readonly Choice pages = new Choice("Mill", "Connect to the mill") { Tabs = true, Font = Theme.Din(11.5f) };
         readonly Tick dark = new Tick { Text = "Dark" };
@@ -64,7 +77,10 @@ namespace Mill55
         readonly Stopwatch watch = Stopwatch.StartNew();
         double lastTick;
 
-        public MainForm()
+        public MainForm() : this(null) { }
+
+        /// <summary>file is a program to open first, for "Open with" in Windows.</summary>
+        public MainForm(string file)
         {
             SuspendLayout();
             Text = "Mill 55";
@@ -89,15 +105,21 @@ namespace Mill55
 
             ActiveControl = view;
             UseMill(practice);
-            LoadProgram(Example, "Example program");
+            LoadProgram(Example, "Example program", null);
             Log("What happens while connecting is written here.");
             LoadAdapters();
-            dark.Checked = StartDark();
+            dark.Checked = StartDark(settings["theme"]);
             UseTheme();
-            dark.CheckedChanged += delegate { UseTheme(); SaveTheme(); };
+            dark.CheckedChanged += delegate { UseTheme(); settings["theme"] = dark.Checked ? "dark" : "light"; };
+            units.Picked += delegate { UseUnits(); settings["units"] = Units.Inch ? "inch" : "mm"; };
+            if (settings["units"] == "inch") units.SelectedIndex = 1;
+            AllowDrop = true;
+            DragEnter += (o, e) => { if (Dropped(e) != null) e.Effect = DragDropEffects.Copy; };
+            DragDrop += (o, e) => { string f = Dropped(e); if (f != null) BeginInvoke((Action)(() => OpenAny(f))); };
             Load += delegate
             {
                 UseTheme();
+                if (file != null && File.Exists(file)) OpenAny(file); else CheckStock();
                 var room = Screen.FromControl(this).WorkingArea;
                 if (Width > room.Width || Height > room.Height) WindowState = FormWindowState.Maximized;   // so Stop is never off the screen
             };
@@ -112,27 +134,13 @@ namespace Mill55
 
         // ---- light and dark ----
 
-        static string ThemePath { get { return Path.Combine(DataFolder, "theme.txt"); } }
-
         /// <summary>The last choice, or what Windows itself is set to.</summary>
-        static bool StartDark()
+        static bool StartDark(string saved)
         {
-            try
-            {
-                if (File.Exists(ThemePath)) return File.ReadAllText(ThemePath).Trim() == "dark";
-                return Equals(Microsoft.Win32.Registry.GetValue("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme", 1), 0);
-            }
+            if (saved != null) return saved == "dark";
+            try { return Equals(Microsoft.Win32.Registry.GetValue("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme", 1), 0); }
             catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
             catch (System.Security.SecurityException) { return false; }
-        }
-
-        // Losing this choice does no harm, so a failure to save it is not worth a message.
-        void SaveTheme()
-        {
-            try { Directory.CreateDirectory(DataFolder); File.WriteAllText(ThemePath, dark.Checked ? "dark" : "light"); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
         }
 
         void UseTheme()
@@ -148,7 +156,21 @@ namespace Mill55
             view.Changed();
         }
 
-        void ColourFindings() { findings.BackColor = Theme.Now.Card; findings.ForeColor = CanRun ? Theme.Now.Text : Theme.Now.Bad; }
+        // ---- inches and millimetres ----
+
+        static readonly double[] StepsMm = { 0.01, 0.1, 1, 10 }, StepsInch = { 0.001, 0.01, 0.1, 0.5 };
+        static double[] Steps { get { return Units.Inch ? StepsInch : StepsMm; } }
+
+        void UseUnits()
+        {
+            Units.Inch = units.SelectedIndex == 1;
+            workHead.Text = "Work, " + Units.Name; stepText.Text = "Step, " + Units.Name; toolText.Text = "Tool in picture, " + Units.Name;
+            jogStep.Rename(Steps.Select(v => v.ToString("0.###")).ToArray());
+            if (Units.Inch) toolSize.ShowIn(25.4, 25.4 / 16, "0.####"); else toolSize.ShowIn(1, 0.5, "0.##");
+            ShowStock(); CheckProgram(); CheckStock();
+        }
+
+        void ColourFindings() { findings.BackColor = Theme.Now.Card; findings.ForeColor = !CanRun ? Theme.Now.Bad : warnings.Any(w => w.IsWarning) ? Theme.Now.Rapid : Theme.Now.Text; }
         bool CanRun { get { return travelProblem == null && program != null && !program.HasErrors; } }
 
         void ColourBanner()
@@ -161,7 +183,7 @@ namespace Mill55
 
         protected override bool ProcessCmdKey(ref Message msg, Keys key)
         {
-            if (key == Keys.Escape) { mill.Stop(); return true; }
+            if (key == Keys.Escape) { StopMill(); return true; }
             if (key == (Keys.Control | Keys.O) && open.Enabled) { OpenProgram(); return true; }
             return base.ProcessCmdKey(ref msg, key);
         }
@@ -215,11 +237,30 @@ namespace Mill55
             var t = new Panel { Size = new Size(Theme.Px(1280), Theme.Px(47)), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 1) };
             pages.AutoSize = false; pages.Size = new Size(pages.PreferredSize.Width + Theme.Px(12), Theme.Px(47)); pages.Location = new Point(Theme.Px(190), 0);
             dark.AutoSize = false; dark.Size = new Size(Theme.Px(66), Theme.Px(30)); dark.Location = new Point(Theme.Px(1280 - 76), Theme.Px(9)); dark.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            units.Location = new Point(Theme.Px(1280 - 100) - units.Width, Theme.Px(9)); units.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             t.Controls.Add(new LogoMark { Location = new Point(Theme.Px(10), Theme.Px(4)), Size = new Size(Theme.Px(22), Theme.Px(39)) });
             t.Controls.Add(new Label { Text = "mill55-control", Location = new Point(Theme.Px(36), Theme.Px(8)), Size = new Size(Theme.Px(150), Theme.Px(30)), TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Din(14, FontStyle.Bold) });
-            t.Controls.Add(pages); t.Controls.Add(dark);
+            t.Controls.Add(pages); t.Controls.Add(units); t.Controls.Add(dark);
             return t;
         }
+
+        readonly ToolTip tips = new ToolTip();
+
+        /// <summary>Makes the spot the tool is at now read as this number.</summary>
+        void SetZero(int axis, double value)
+        {
+            P3 z = mill.WorkZero; z[axis] = mill.Position[axis] - value; mill.WorkZero = z;
+            CheckProgram();
+        }
+
+        void AskZero(int axis)
+        {
+            if (!idleOnly[axis].Enabled) return;
+            if (asking != null) asking.Close();
+            asking = AskPosition.Open(this, axis, mill.Position[axis] - mill.WorkZero[axis], v => { if (idleOnly[axis].Enabled) SetZero(axis, v); }, StopMill);
+            asking.FormClosed += delegate { asking = null; };
+        }
+        AskPosition asking;
 
         /// <summary>The position display, with a key beside each axis that sets its work zero.</summary>
         Control BuildPosition(FlatButton[] zeros)
@@ -227,15 +268,19 @@ namespace Mill55
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 4, Margin = new Padding(0, 0, 0, 1), Padding = new Padding(Theme.Px(12), Theme.Px(6), Theme.Px(12), Theme.Px(8)), Tag = "own", BackColor = Theme.Display };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(22))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(122))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             Func<string, Font, Color, Label> say = (text, font, color) => new Label { Text = text, AutoSize = true, Font = font, ForeColor = color, BackColor = Theme.Display, Margin = Padding.Empty, Tag = "own" };
-            var a = say("Work, mm", Theme.Small, Theme.DisplayMuted); var b = say("Machine", Theme.Small, Theme.DisplayMuted);
+            var a = workHead; a.Text = "Work, mm"; a.AutoSize = true; a.Font = Theme.Small; a.ForeColor = Theme.DisplayMuted; a.BackColor = Theme.Display; a.Margin = Padding.Empty; a.Tag = "own";
+            var b = say("Machine", Theme.Small, Theme.DisplayMuted);
             a.Anchor = b.Anchor = AnchorStyles.Right; t.Controls.Add(a, 1, 0); t.Controls.Add(b, 2, 0);
             for (int i = 0; i < 3; i++)
             {
                 int axis = i; string name = "XYZ".Substring(i, 1);
                 var letter = say(name, Theme.Din(16, FontStyle.Bold), Theme.DisplayText); letter.Anchor = AnchorStyles.Left;
                 workPos[i] = new Digits { Dock = DockStyle.Fill, Height = Theme.Px(38), Font = Theme.Din(21) };
+                workPos[i].Cursor = Cursors.Hand; tips.SetToolTip(workPos[i], "Click to type what " + name + " is here");
+                workPos[i].Click += delegate { AskZero(axis); };
                 machinePos[i] = new Digits { Dock = DockStyle.Fill, Height = Theme.Px(38), Font = Theme.Din(10.5f) };
-                zeros[i] = Btn("Zero " + name, delegate { P3 z = mill.WorkZero; z[axis] = mill.Position[axis]; mill.WorkZero = z; CheckProgram(); }, Look.Display);
+                zeros[i] = Btn("Zero " + name, delegate { SetZero(axis, 0); }, Look.Display);
+                tips.SetToolTip(zeros[i], "Make this spot " + name + " zero. To type another number, click the number itself.");
                 zeros[i].Margin = new Padding(Theme.Px(12), 0, 0, 0); zeros[i].Anchor = AnchorStyles.Right; zeros[i].Tag = "own"; zeros[i].BackColor = Theme.Display;
                 t.Controls.Add(letter, 0, i + 1); t.Controls.Add(workPos[i], 1, i + 1); t.Controls.Add(machinePos[i], 2, i + 1); t.Controls.Add(zeros[i], 3, i + 1);
             }
@@ -261,9 +306,10 @@ namespace Mill55
                 pad.Controls.Add(j, col, row); jogs.Add(j);
             };
             add("Y+", 1, 1, 1, 0, 90); add("X\u2212", 0, -1, 0, 1, 180); add("X+", 0, 1, 2, 1, 0); add("Y\u2212", 1, -1, 1, 2, 270); add("Z+", 2, 1, 4, 0, 90); add("Z\u2212", 2, -1, 4, 2, 270);
-            pad.Controls.Add(jogText, 1, 1);
-            string[] steps = { "0.01 mm", "0.1 mm", "1 mm", "10 mm" };
-            jogStep.Picked += delegate { jogText.Text = steps[jogStep.SelectedIndex]; };
+            goZero = new FlatButton { Text = "X0 Y0", Size = new Size(Theme.Px(60), Theme.Px(42)), Margin = new Padding(0, 0, Theme.Px(2), Theme.Px(2)), Font = Theme.Din(10.5f) };
+            goZero.Click += delegate { GoToZero(); };
+            tips.SetToolTip(goZero, "Go to the work zero: raises the tool all the way, then moves over X0 Y0");
+            pad.Controls.Add(goZero, 1, 1);
 
             spindleOn = Btn("On", delegate { Tell(mill.Spindle(spindleRpm.Value)); });
             spindleOff = Btn("Off", delegate { Tell(mill.Spindle(0)); });
@@ -277,12 +323,12 @@ namespace Mill55
             for (int i = 0; i < 4; i++) left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             left.Controls.Add(pos);
-            left.Controls.Add(Stack(Head("Move by hand"), Row(Words("Step, mm"), jogStep), pad));
+            left.Controls.Add(Stack(Head("Move by hand"), Row(stepText, jogStep), pad));
             left.Controls.Add(Stack(Head("Spindle", spindleText), Row(spindleRpm, Words("rpm"), spindleOn, spindleOff)));
             left.Controls.Add(Stack(Head("Feed", feedText), feed, changer, careful));
             left.Controls.Add(new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty });
             root.Controls.Add(left, 0, 0);
-            idleOnly = zeros.Concat(jogs).Concat(new[] { spindleOn, spindleOff }).ToArray();
+            idleOnly = zeros.Concat(jogs).Concat(new[] { spindleOn, spindleOff, goZero }).ToArray();
 
             // Middle: what it is doing, and the picture. The message has a fixed place so no button ever moves under the mouse.
             var mid = Rows(new RowStyle(SizeType.Absolute, Theme.Px(78)), new RowStyle(SizeType.Absolute, Theme.Px(4)), new RowStyle(SizeType.Absolute, Theme.Px(39)), new RowStyle(SizeType.Percent, 100));
@@ -300,13 +346,40 @@ namespace Mill55
             root.Controls.Add(mid, 1, 0);
 
             // Right: the program.
-            var right = Rows(new RowStyle(SizeType.Absolute, Theme.Px(32)), new RowStyle(SizeType.AutoSize), new RowStyle(SizeType.Percent, 100), new RowStyle(SizeType.Absolute, Theme.Px(112)), new RowStyle(SizeType.AutoSize));
+            var right = Rows(new RowStyle(SizeType.Absolute, Theme.Px(34)), new RowStyle(SizeType.AutoSize), new RowStyle(SizeType.Percent, 100), new RowStyle(SizeType.Absolute, Theme.Px(104)), new RowStyle(SizeType.AutoSize));
             right.Margin = new Padding(0, 0, 0, 1); right.Tag = "lines";
             foreach (Control c in new Control[] { programText, programSize }) { c.Padding = new Padding(c.Margin.Left, 0, 0, c.Margin.Bottom); c.Margin = Padding.Empty; c.Dock = DockStyle.Fill; }
-            toolSize.ValueChanged += delegate { view.ToolDiameter = toolSize.Value; if (mill.State == MillState.Ready || mill.State == MillState.Off) view.NewBlock(); else view.Changed(); };
+            toolSize.ValueChanged += delegate { view.ToolDiameter = toolSize.Value; if (Idle) FindStock(); else view.Changed(); };
             var check = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(Theme.Px(12), Theme.Px(9), Theme.Px(2), Theme.Px(4)) }; check.Controls.Add(findings);
-            var picture = Stack(Row(Words("Drawn tool, mm"), toolSize, Btn("New block", delegate { view.NewBlock(); }))); picture.Margin = new Padding(0, 1, 0, 0); picture.Padding = new Padding(Theme.Px(12), Theme.Px(8), 0, Theme.Px(8));
-            right.Controls.Add(programText, 0, 0); right.Controls.Add(programSize, 0, 1); right.Controls.Add(listing, 0, 2); right.Controls.Add(check, 0, 3); right.Controls.Add(picture, 0, 4);
+            findings.Click += delegate { ShowLine(); };
+            // The block in the picture: three sizes to type, and the rest behind a button.
+            var sizes = new TableLayoutPanel { AutoSize = true, ColumnCount = 7, RowCount = 1, Margin = Padding.Empty };
+            for (int i = 0; i < 3; i++)
+            {
+                int axis = i;
+                stockBox[i] = new TextBox { Width = Theme.Px(54), BorderStyle = BorderStyle.FixedSingle, TextAlign = HorizontalAlignment.Right, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, Theme.Px(8), 0) };
+                stockBox[i].Leave += delegate { TypedStock(axis); };
+                stockBox[i].KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { TypedStock(axis); stockBox[axis].SelectAll(); e.SuppressKeyPress = true; } };
+                var name = Words("XYZ".Substring(i, 1)); name.Anchor = AnchorStyles.Left; name.Margin = new Padding(0, 0, Theme.Px(4), 0);
+                sizes.Controls.Add(name, 2 * i, 0); sizes.Controls.Add(stockBox[i], 2 * i + 1, 0);
+            }
+            var more = Btn("More", delegate { }); more.Margin = Padding.Empty;
+            var menu = new ContextMenuStrip { Renderer = new MenuLook() };
+            menu.Items.Add("Tube wall and work zero...", null, delegate { EditStock(); });
+            menu.Items.Add("Shape from an STL file...", null, delegate { PickStl(); });
+            menu.Items.Add("Go by the program", null, delegate { if (Idle) UseStock(null); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Fresh piece", null, delegate { if (Idle) view.NewBlock(); });
+            more.Click += delegate { menu.Show(more, 0, more.Height); };
+            sizes.Controls.Add(more, 6, 0);
+            toolRow = Row(toolText, toolSize); toolRow.Margin = new Padding(0, Theme.Px(8), 0, 0);
+            var picture = Stack(stockText, sizes, toolRow); picture.Margin = new Padding(0, 1, 0, 0); picture.Padding = new Padding(Theme.Px(12), Theme.Px(8), Theme.Px(8), Theme.Px(9));
+            reload = Btn("Load again", delegate { if (programPath != null && open.Enabled) OpenFile(programPath); }, Look.Accent); reload.Visible = false; reload.Anchor = AnchorStyles.Right; reload.Margin = new Padding(0, Theme.Px(2), Theme.Px(8), 0);
+            tips.SetToolTip(reload, "The file was saved again after you opened it");
+            var title = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            title.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); title.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); title.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            title.Controls.Add(programText, 0, 0); title.Controls.Add(reload, 1, 0);
+            right.Controls.Add(title, 0, 0); right.Controls.Add(programSize, 0, 1); right.Controls.Add(listing, 0, 2); right.Controls.Add(check, 0, 3); right.Controls.Add(picture, 0, 4);
             root.Controls.Add(right, 2, 0);
 
             // Bottom: running it. Stop is always in the same corner.
@@ -314,14 +387,18 @@ namespace Mill55
             home = Btn("Home", delegate { Tell(mill.Home()); });
             start = Btn("Start", delegate { StartRun(); }, Look.Go);
             pause = Btn("Pause", delegate { if (mill.State == MillState.Running) mill.Pause(); else { string why = mill.Resume(); if (why != null) Say(why); } }, Look.Accent);
-            stop = Btn("Stop / reset", delegate { mill.Stop(); }, Look.Stop); stop.Note = "Esc";
+            stop = Btn("Stop / reset", delegate { StopMill(); }, Look.Stop); stop.Note = "Esc";
             foreach (var b in new[] { open, home, start, pause }) { b.AutoSize = false; b.Size = new Size(Theme.Px(116), Theme.Px(46)); b.Font = Theme.Din(11.5f); }
+            open.Margin = new Padding(0, 0, Theme.Px(2), 0);
+            recent = new FlatButton { Arrow = 270, Size = new Size(Theme.Px(26), Theme.Px(46)), Margin = new Padding(0, 0, Theme.Px(6), 0), AccessibleName = "Recent programs" };
+            tips.SetToolTip(recent, "Recent programs");
+            recent.Click += delegate { ShowRecent(); };
             start.Margin = new Padding(Theme.Px(18), 0, Theme.Px(6), 0);
             stop.AutoSize = false; stop.Dock = DockStyle.Fill; stop.Font = Theme.Din(15, FontStyle.Bold); stop.Margin = new Padding(0, Theme.Px(6), Theme.Px(8), Theme.Px(6));
             var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(322)));
             bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            var run = Row(open, home, start, pause); run.Anchor = AnchorStyles.Left; run.Margin = new Padding(Theme.Px(12), 0, 0, 0);
+            var run = Row(open, recent, home, start, pause); run.Anchor = AnchorStyles.Left; run.Margin = new Padding(Theme.Px(12), 0, 0, 0);
             var play = Row(Words("Practice speed"), speedUp); play.Anchor = AnchorStyles.Right; play.Margin = new Padding(0, 0, Theme.Px(14), 0);
             bar.Controls.Add(run, 0, 0); bar.Controls.Add(play, 1, 0); bar.Controls.Add(stop, 2, 0);
             root.Controls.Add(bar, 0, 1); root.SetColumnSpan(bar, 3);
@@ -397,33 +474,186 @@ namespace Mill55
 
         // ---- practice ----
 
+        bool Idle { get { return mill.State == MillState.Ready || mill.State == MillState.Off; } }
+
         void OpenProgram()
         {
             using (var d = new OpenFileDialog { Filter = "Mill programs|*.nc;*.ngc;*.tap;*.cnc;*.gcode;*.txt;*.mpf|All files|*.*" })
-            {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    if (new FileInfo(d.FileName).Length > 20000000) { Say("That file is over 20 MB, which is too big for this app."); return; }
-                    LoadProgram(File.ReadAllText(d.FileName), Path.GetFileName(d.FileName));
-                }
-                catch (IOException e) { Say("The file couldn't be opened. " + e.Message); }
-                catch (UnauthorizedAccessException e) { Say("The file couldn't be opened. " + e.Message); }
-            }
+                if (d.ShowDialog(this) == DialogResult.OK) OpenFile(d.FileName);
         }
 
-        void LoadProgram(string text, string name)
+        void OpenFile(string path)
+        {
+            if (!Idle) return;
+            try
+            {
+                if (new FileInfo(path).Length > 20000000) { Say("That file is over 20 MB, which is too big for this app."); return; }
+                DateTime time = File.GetLastWriteTimeUtc(path);
+                string text = File.ReadAllText(path);
+                bool again = string.Equals(path, programPath, StringComparison.OrdinalIgnoreCase);
+                if (!again) { typedStock = StockSize.Read(settings.Stock(path)); stockFile = null; }      // each program keeps the stock typed for it
+                programTime = seenTime = time;
+                LoadProgram(text, Path.GetFileName(path), path);
+                settings.Opened(path);
+                if (typedStock != null) settings.SetStock(path, typedStock.ToString());
+                if (again) Tell("Loaded the new version.");
+            }
+            catch (IOException e) { Say("The file couldn't be opened. " + e.Message); if (!File.Exists(path)) settings.Forget(path); }
+            catch (UnauthorizedAccessException e) { Say("The file couldn't be opened. " + e.Message); }
+        }
+
+        /// <summary>A program, or an STL with the shape of the stock.</summary>
+        void OpenAny(string path)
+        {
+            if (!Idle) { Tell("Stop the program before opening another file."); return; }
+            pages.SelectedIndex = 0;
+            if (path.EndsWith(".stl", StringComparison.OrdinalIgnoreCase)) UseStl(path); else OpenFile(path);
+        }
+
+        static string Dropped(DragEventArgs e)
+        {
+            var f = e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null;
+            return f != null && f.Length == 1 && File.Exists(f[0]) ? f[0] : null;
+        }
+
+        void ShowRecent()
+        {
+            var menu = new ContextMenuStrip { Renderer = new MenuLook() };
+            foreach (string path in settings.Recent)
+            {
+                string p = path;
+                menu.Items.Add(new ToolStripMenuItem(Path.GetFileName(p).Replace("&", "&&"), null, delegate { OpenAny(p); }) { ToolTipText = p });
+            }
+            if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Example program", null, delegate { if (Idle) { typedStock = null; stockFile = null; LoadProgram(Example, "Example program", null); } });
+            menu.Closed += delegate { BeginInvoke((Action)menu.Dispose); };
+            menu.Show(recent, new Point(0, 0), ToolStripDropDownDirection.AboveRight);
+        }
+
+        double nextLook;
+
+        /// <summary>Notices when the CAM program has saved the open file again.</summary>
+        void WatchFile(double now)
+        {
+            if (programPath == null || now < nextLook) return;
+            nextLook = now + 1;
+            try { if (File.Exists(programPath)) seenTime = File.GetLastWriteTimeUtc(programPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        bool Outdated { get { return programPath != null && seenTime != programTime; } }
+
+        void LoadProgram(string text, string name, string path)
         {
             program = Program55.Parse(text);
-            programName = name;
+            programName = name; programPath = path;
             mill.Load(program);
             view.Program = program;
-            view.NewBlock();
             Text = name + " - Mill 55";
             listing.BeginUpdate(); listing.Items.Clear();
             listing.Items.AddRange(program.Lines.Cast<object>().ToArray());
             listing.EndUpdate();
+            toolRow.Visible = !program.Notes.Tools.Any();
+            warnings.Clear();
             CheckProgram();
+            FindStock();
+        }
+
+        // ---- the stock in the picture ----
+
+        /// <summary>What was typed or picked in the app comes first, then an STL beside the program, then the program itself.</summary>
+        void FindStock()
+        {
+            Stock shape = null; string from = null;
+            if (typedStock != null) { shape = typedStock.Make(); from = typedStock.Wall > 0 ? "Tube, set here" : "Set here"; }
+            else
+            {
+                string file = stockFile ?? (programPath == null ? null : Path.ChangeExtension(programPath, ".stl"));
+                if (file != null && File.Exists(file))
+                {
+                    try
+                    {
+                        if (new FileInfo(file).Length > 60000000) throw new InvalidDataException("It is over 60 MB.");
+                        shape = Stock.FromStl(file, program.Notes);
+                        if (shape == null && stockFile != null) { Tell("That shape doesn't have the size the program gives for its stock, so it is drawn as it is in the file."); shape = Stock.FromStl(file, null); }
+                        if (shape != null) from = "From " + Path.GetFileName(file);
+                    }
+                    catch (Exception e)
+                    {
+                        if (!(e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)) throw;
+                        if (stockFile != null) Say("That shape can't be used. " + e.Message);
+                        stockFile = null;
+                    }
+                }
+            }
+            var plain = Stock.For(program, toolSize.Value);
+            if (shape != null && plain != null) shape.Lowest = plain.Lowest;
+            view.Shape = shape;
+            view.NewBlock();
+            stockFrom = from ?? (plain == null ? "None" : plain.Guessed ? "Guessed from the cuts" : "From the program");
+            ShowStock();
+            CheckStock();
+        }
+
+        string stockFrom = "None";
+        void ShowStock()
+        {
+            stockText.Text = "Stock, " + Units.Name + ".  " + stockFrom;
+            var s = view.Block; string f = Units.Inch ? "0.###" : "0.##";
+            double[] size = s == null ? null : new[] { s.X1 - s.X0, s.Y1 - s.Y0, s.Top - s.Bottom };
+            for (int i = 0; i < 3; i++) { stockBox[i].Text = size == null ? "" : (size[i] / Units.Size).ToString(f); stockBox[i].Tag = stockBox[i].Text; }
+        }
+
+        /// <summary>Takes a size from one of the three boxes beside the picture.</summary>
+        void TypedStock(int axis)
+        {
+            string text = stockBox[axis].Text.Trim(); double v;
+            if (text == (string)stockBox[axis].Tag) return;
+            if (!Idle || !double.TryParse(text, out v) || double.IsNaN(v) || v <= 0) { ShowStock(); return; }
+            var s = typedStock ?? (view.Block == null ? new StockSize() : StockSize.Of(view.Block));
+            s.Resize(axis, v * Units.Size);
+            UseStock(s);
+        }
+
+        void UseStock(StockSize s)
+        {
+            typedStock = s; stockFile = null;
+            if (programPath != null) settings.SetStock(programPath, s == null ? null : s.ToString());
+            FindStock();
+        }
+
+        void EditStock()
+        {
+            if (!Idle) return;
+            var s = typedStock ?? (view.Block == null ? new StockSize() : StockSize.Of(view.Block));
+            if (!AskStock.Show(this, s) || !Idle) return;
+            UseStock(s);
+        }
+
+        void PickStl()
+        {
+            if (!Idle) return;
+            using (var d = new OpenFileDialog { Filter = "Shape|*.stl" }) if (d.ShowDialog(this) == DialogResult.OK) UseStl(d.FileName);
+        }
+
+        void UseStl(string path) { typedStock = null; stockFile = path; FindStock(); }
+
+        /// <summary>Tries the program on the stock in the background and adds what it finds to the list.</summary>
+        void CheckStock()
+        {
+            if (checking != null) checking.Cancel();
+            var stop = checking = new CancellationTokenSource();
+            var p = program; double tool = toolSize.Value;
+            var s = view.Shape ?? Stock.For(p, tool);
+            if (p == null || s == null || p.HasErrors) { warnings = new List<Issue>(); CheckProgram(); return; }
+            Task.Run(() =>
+            {
+                var found = StockCheck.Run(p, s, tool, stop.Token);
+                if (stop.IsCancellationRequested) return;
+                try { BeginInvoke((Action)(() => { if (!stop.IsCancellationRequested) { warnings = found; CheckProgram(); } })); }
+                catch (InvalidOperationException) { }      // the window closed, or isn't open yet
+            });
         }
 
         void CheckProgram()
@@ -432,29 +662,51 @@ namespace Mill55
             view.Fits = travelProblem == null;
             programText.Text = programName;
             P3 s = program.Max - program.Min;
-            programSize.Text = !program.HasMoves ? "Nothing moves in this file." : s.X.ToString("0.0") + " x " + s.Y.ToString("0.0") + " x " + s.Z.ToString("0.0") + " mm, about " + Math.Ceiling(program.Estimate().TotalMinutes) + " min";
+            programSize.Text = !program.HasMoves ? "Nothing moves in this file." : "Moves " + Units.Box(s) + ", " + Minutes(program.Estimate());
             var sb = new StringBuilder();
+            foreach (var w in warnings) sb.AppendLine(w.ToString());
             sb.AppendLine(travelProblem == null ? "Fits in the mill's travel from this work zero." : "Doesn't fit. " + travelProblem);
             foreach (var i in program.Issues.Take(200)) sb.AppendLine(i.ToString());
-            if (program.Issues.Count == 0) sb.AppendLine("No problems found in the code.");
-            findings.ScrollBars = program.Issues.Count > 2 ? ScrollBars.Vertical : ScrollBars.None;
+            if (program.Issues.Count == 0 && warnings.Count == 0) sb.AppendLine("No problems found in the code.");
+            listing.Bad.Clear();
+            foreach (var i in program.Issues.Concat(warnings)) if (i.Line > 0 && (i.IsError || i.IsWarning)) listing.Bad.Add(i.Line);
+            listing.Invalidate();
+            findings.ScrollBars = program.Issues.Count + warnings.Count > 2 ? ScrollBars.Vertical : ScrollBars.None;
             findings.Text = sb.ToString();
             ColourFindings();
             view.Changed();
         }
+
+        /// <summary>Shows the line that the clicked note is about.</summary>
+        void ShowLine()
+        {
+            if (!Idle || findings.TextLength == 0) return;
+            string text = findings.Text; int at = Math.Min(findings.SelectionStart, text.Length - 1);
+            int start = at <= 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1, end = text.IndexOf('\n', start);
+            var m = System.Text.RegularExpressions.Regex.Match(text.Substring(start, (end < 0 ? text.Length : end) - start), @"\bline (\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            int line;
+            if (!m.Success || !int.TryParse(m.Groups[1].Value, out line) || line < 1 || line > listing.Items.Count) return;
+            listing.SelectedIndex = line - 1; listing.TopIndex = Math.Max(0, line - 6);
+        }
+
+        static string Minutes(TimeSpan t) { return t.TotalMinutes < 1 ? "under a minute" : t.TotalMinutes < 90 ? "about " + Math.Ceiling(t.TotalMinutes) + " min" : "about " + t.TotalHours.ToString("0.0") + " hours"; }
 
         void Tell(string why) { if (why != null) { hint = why; hintUntil = watch.Elapsed.TotalSeconds + 6; } }
         string hint; double hintUntil;
 
         void StartRun()
         {
-            if (Real != null && MessageBox.Show(this, "This starts the real mill.\r\n\r\nIs the work zero set, the tool clear of the vise, and your hand near the red emergency stop?", "Mill 55", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (Outdated && MessageBox.Show(this, programName + " was saved again after you opened it. Run the version that is open now?", "Mill 55", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            var hit = warnings.FirstOrDefault(w => w.IsWarning);
+            if (Real != null && MessageBox.Show(this, "This starts the real mill.\r\n\r\n" + (hit == null ? "" : hit + "\r\n\r\n") + "Is the work zero set, the tool clear of the vise, and your hand near the red emergency stop?", "Mill 55", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            going = -1;
             string why = mill.Start();
             if (why != null) Say(why); else view.NewBlock();
         }
 
         void UseMill(IMill m)
         {
+            going = -1;
             mill = m; view.Mill = m;
             bool real = m is RealMill;
             banner.Text = real ? "REAL MILL. The buttons on the Mill page move the machine. In danger use the red emergency stop on the mill, not this screen."
@@ -469,10 +721,48 @@ namespace Mill55
 
         void Jog(int axis, int sign)
         {
-            double[] steps = { 0.01, 0.1, 1, 10 };
-            string why = mill.Jog(axis, sign * steps[jogStep.SelectedIndex]);
+            going = -1;
+            string why = mill.Jog(axis, sign * Steps[jogStep.SelectedIndex] * Units.Size);
             Tell(why);
         }
+
+        // Go to X0 Y0: three moves by hand, one after the other. First all the way up, then X, then Y.
+        FlatButton goZero;
+        int going = -1;                    // 0 up, 1 X, 2 Y, or -1
+        double goingTo, goingFrom, goingSince;
+
+        void GoToZero() { going = 0; NextLeg(); }
+
+        void NextLeg()
+        {
+            for (; going <= 2; going++)
+            {
+                int axis = going == 0 ? 2 : going - 1;
+                goingTo = going == 0 ? mill.Travel.Z : mill.WorkZero[axis];
+                double way = goingTo - mill.Position[axis];
+                if (going == 0 ? way < 0.02 : Math.Abs(way) < 0.002) continue;
+                if (going == 0) way -= 0.005;      // stops just short of the end, so rounding can't put it past
+                string why = mill.Jog(axis, way);
+                if (why != null) { going = -1; Tell(why); return; }
+                goingSince = watch.Elapsed.TotalSeconds; goingFrom = mill.Position[axis];
+                return;
+            }
+            going = -1;
+        }
+
+        /// <summary>Starts the next move once this one has arrived. Anything unexpected ends it.</summary>
+        void KeepGoing(double now)
+        {
+            if (going < 0) return;
+            if (mill.State != MillState.Ready || !mill.Homed || mill.Problem != null) { going = -1; return; }
+            if (Real != null && Real.Busy) { goingSince = now; return; }
+            double at = mill.Position[going == 0 ? 2 : going - 1];
+            if (Math.Abs(at - goingTo) < 0.02) { going++; NextLeg(); return; }
+            if (at != goingFrom) { goingFrom = at; goingSince = now; }
+            else if (now - goingSince > 2) { going = -1; Tell("The move to X0 Y0 stopped early."); }
+        }
+
+        void StopMill() { going = -1; mill.Stop(); }
 
         void Tick()
         {
@@ -482,15 +772,18 @@ namespace Mill55
             mill.Tick(dt * (mill.State == MillState.Running ? rate[Math.Max(0, speedUp.SelectedIndex)] : 1));
             for (int i = 0; i < 3; i++)
             {
-                workPos[i].Text = mill.Homed ? (mill.Position[i] - mill.WorkZero[i]).ToString("0.000") : "--";
-                machinePos[i].Text = mill.Homed ? mill.Position[i].ToString("0.000") : "--";
+                workPos[i].Text = mill.Homed ? Units.Position(mill.Position[i] - mill.WorkZero[i]) : "--";
+                machinePos[i].Text = mill.Homed ? Units.Position(mill.Position[i]) : "--";
             }
+            KeepGoing(now);
             string[] names = { "Off", "Ready", "Running", "Paused", "Waiting for a tool" };
             stateText.Text = (Real != null ? "Real mill: " : "") + (mill.State == MillState.Ready && Real != null && Real.Busy ? "Busy" : mill.State == MillState.Ready && !mill.Homed ? "Not homed" : names[(int)mill.State]);
             if (now > hintUntil) hint = null;
             string problem = mill.Problem;
             string message = mill.Message + (problem != null && !mill.Message.Contains(problem.TrimEnd('.')) ? "\r\n" + problem : "");
-            if (message.Trim().Length == 0 && program != null) message = mill.State == MillState.Running ? "Line " + mill.CurrentLine + " of " + program.Lines.Count : mill.State == MillState.Ready && mill.Homed && program.HasMoves ? CanRun ? "Press Start to run " + programName + "." : "This program can't run yet. The reason is beside the picture, under the code." : "";
+            ToolInfo next;
+            if (mill.State == MillState.ToolChange && program != null && program.Notes.Tools.TryGetValue(program.ToolAt(mill.CurrentLine), out next) && next.Text.Length > 0) message += "\r\nTool " + next.Number + ": " + next.Text;
+            if (message.Trim().Length == 0 && program != null) message = mill.State == MillState.Running ? "Line " + mill.CurrentLine + " of " + program.Lines.Count + ", " + Minutes(program.TimeLeft(mill.CurrentLine, mill.FeedOverride)) + " left" : mill.State == MillState.Ready && mill.Homed && program.HasMoves ? CanRun ? "Press Start to run " + programName + "." : "This program can't run yet. The reason is beside the picture, under the code." : "";
             messageText.Text = hint ?? message;
             spindleText.Text = mill.Rpm == 0 ? "Off" : Math.Abs(mill.Rpm).ToString("0") + " rpm" + (mill.Rpm < 0 ? ", reverse" : "");
             progress.Value = mill.Progress;
@@ -499,6 +792,11 @@ namespace Mill55
             foreach (var b in idleOnly) b.Enabled = byHand && mill.Homed;
             open.Enabled = ready || mill.State == MillState.Off; home.Enabled = ready;
             changer.Enabled = ready;
+            if (asking != null && !idleOnly[0].Enabled) asking.Close();
+            recent.Enabled = open.Enabled;
+            foreach (var b in stockBox) b.ReadOnly = !Idle;
+            WatchFile(now);
+            reload.Visible = Outdated; reload.Enabled = open.Enabled;
             start.Enabled = ready && mill.Homed;
             pause.Enabled = !ready && mill.State != MillState.Off;
             pause.Text = mill.State == MillState.Running || ready || mill.State == MillState.Off ? "Pause" : "Continue";

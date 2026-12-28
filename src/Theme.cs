@@ -154,7 +154,8 @@ namespace Mill55
             if (Arrow.HasValue)
             {
                 double a = Arrow.Value * Math.PI / 180; int dx = (int)Math.Round(Math.Cos(a)), dy = -(int)Math.Round(Math.Sin(a));
-                float k = Theme.Px(4), x = at.X + at.Width / 2f + dx * Theme.Px(19), y = at.Y + at.Height / 2f + dy * Theme.Px(12);
+                bool alone = Text.Length == 0;
+                float k = Theme.Px(4), x = at.X + at.Width / 2f + (alone ? 0 : dx * Theme.Px(19)), y = at.Y + at.Height / 2f + (alone ? 0 : dy * Theme.Px(12));
                 using (var b = new SolidBrush(text)) g.FillPolygon(b, new[] { new PointF(x + dx * k, y + dy * k), new PointF(x + dy * k, y + dx * k), new PointF(x - dy * k, y - dx * k) });
                 at.Offset(-dx * Theme.Px(4), -dy * Theme.Px(5));
             }
@@ -192,7 +193,7 @@ namespace Mill55
     /// <summary>A row of choices with one picked.</summary>
     public class Choice : Control
     {
-        readonly string[] items; int picked;
+        string[] items; int picked;
         public bool Tabs;                   // words with a line under the picked one, instead of keys
         public event EventHandler Picked;
 
@@ -202,6 +203,9 @@ namespace Mill55
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             Size = GetPreferredSize(Size.Empty);
         }
+
+        /// <summary>Other words for the same number of choices.</summary>
+        public void Rename(params string[] words) { items = words; Size = GetPreferredSize(Size.Empty); Invalidate(); }
 
         public int SelectedIndex
         {
@@ -306,7 +310,7 @@ namespace Mill55
     public class NumberBox : TableLayoutPanel
     {
         readonly TextBox box = new TextBox { BorderStyle = BorderStyle.None, TextAlign = HorizontalAlignment.Center, Dock = DockStyle.Fill, Margin = new Padding(Theme.Px(2), Theme.Px(6), Theme.Px(2), 0) };
-        readonly double min, max, step; double value;
+        readonly double min, max; double step, value, unit = 1; string format = "0.##";
         public event EventHandler ValueChanged;
         public NumberBox(double min, double max, double step, double start, int width)
         {
@@ -321,8 +325,12 @@ namespace Mill55
             box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { Take(); e.SuppressKeyPress = true; } };
             Show(value);
         }
-        void Show(double v) { box.Text = v.ToString("0.##", CultureInfo.CurrentCulture); }
-        void Take() { double v; if (double.TryParse(box.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out v) && !double.IsNaN(v)) Value = v; else Show(value); }
+        /// <summary>Shows and takes the number in another unit. The value itself doesn't change.</summary>
+        public void ShowIn(double size, double newStep, string newFormat) { Take(); unit = size; step = newStep; format = newFormat; Show(value); }
+
+        void Show(double v) { box.Text = shown = (v / unit).ToString(format, CultureInfo.CurrentCulture); }
+        string shown;
+        void Take() { double v; if (box.Text == shown) return; if (double.TryParse(box.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out v) && !double.IsNaN(v)) Value = v * unit; else Show(value); }
         public double Value
         {
             get { Take(); return value; }
@@ -342,9 +350,29 @@ namespace Mill55
         }
     }
 
+    /// <summary>Menus in the app's colours.</summary>
+    public class MenuLook : ToolStripProfessionalRenderer
+    {
+        class Colors : ProfessionalColorTable
+        {
+            public override Color ToolStripDropDownBackground { get { return Theme.Now.Field; } }
+            public override Color ImageMarginGradientBegin { get { return Theme.Now.Field; } }
+            public override Color ImageMarginGradientMiddle { get { return Theme.Now.Field; } }
+            public override Color ImageMarginGradientEnd { get { return Theme.Now.Field; } }
+            public override Color MenuItemSelected { get { return Theme.Now.Select; } }
+            public override Color MenuItemBorder { get { return Theme.Now.Select; } }
+            public override Color MenuBorder { get { return Theme.Now.KeyEdge; } }
+            public override Color SeparatorDark { get { return Theme.Now.KeyEdge; } }
+            public override Color SeparatorLight { get { return Theme.Now.Field; } }
+        }
+        public MenuLook() : base(new Colors()) { RoundedEdges = false; }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = Theme.Now.Text; base.OnRenderItemText(e); }
+    }
+
     /// <summary>The program, with line numbers, coloured words and the running line marked.</summary>
     public class ProgramList : ListBox
     {
+        public readonly HashSet<int> Bad = new HashSet<int>();     // lines with a problem or warning
         public ProgramList() { DrawMode = DrawMode.OwnerDrawFixed; BorderStyle = BorderStyle.None; IntegralHeight = false; Font = new Font("Consolas", 10f); ItemHeight = Font.Height + 4; }
         protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); ItemHeight = Font.Height + 4; }
 
@@ -356,7 +384,8 @@ namespace Mill55
             if (on) using (var b = new SolidBrush(n.Mark)) e.Graphics.FillRectangle(b, e.Bounds.X, e.Bounds.Y, 3, e.Bounds.Height);
             const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
             int cell = TextRenderer.MeasureText(e.Graphics, "0000000000", Font, Size.Empty, f).Width / 10, x = e.Bounds.X + 6;
-            TextRenderer.DrawText(e.Graphics, (e.Index + 1).ToString().PadLeft(4), Font, new Rectangle(x, e.Bounds.Y, cell * 5, e.Bounds.Height), n.Muted, f);
+            TextRenderer.DrawText(e.Graphics, (e.Index + 1).ToString().PadLeft(4), Font, new Rectangle(x, e.Bounds.Y, cell * 5, e.Bounds.Height), Bad.Contains(e.Index + 1) ? n.Bad : n.Muted, f);
+            if (Bad.Contains(e.Index + 1)) using (var b = new SolidBrush(n.Bad)) e.Graphics.FillRectangle(b, x + cell * 5 - 1, e.Bounds.Y + 2, 2, e.Bounds.Height - 4);
             x += cell * 6;
             foreach (var w in Words(Items[e.Index].ToString()))
             {

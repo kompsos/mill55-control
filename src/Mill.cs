@@ -99,8 +99,8 @@ namespace Mill55
             {
                 double lo = p.Min[a] + zero[a], hi = p.Max[a] + zero[a];
                 string axis = "XYZ".Substring(a, 1);
-                if (lo < -0.001) s += axis + " goes " + (-lo).ToString("0.0") + " mm too far in the minus direction. ";
-                if (hi > travel[a] + 0.001) s += axis + " goes " + (hi - travel[a]).ToString("0.0") + " mm too far in the plus direction. ";
+                if (lo < -0.001) s += axis + " goes " + Units.Say(-lo) + " too far in the minus direction. ";
+                if (hi > travel[a] + 0.001) s += axis + " goes " + Units.Say(hi - travel[a]) + " too far in the plus direction. ";
             }
             return s.Length == 0 ? null : s.Trim();
         }

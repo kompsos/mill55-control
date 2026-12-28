@@ -82,7 +82,7 @@ namespace Mill55
         public bool Cutaway;         // only the sides facing away are drawn, so it never hides what's inside
     }
 
-    public struct Line3 { public V3 A, B; public int Color; public bool Dashed, OnTop; }
+    public struct Line3 { public V3 A, B; public int Color; public bool Dashed, OnTop, Faint; }   // Faint: shows weakly through what hides it
 
     public class Camera
     {
@@ -296,6 +296,7 @@ namespace Mill55
                         if (px < 0 || py < 0 || px >= width || py >= height) continue;
                         int k = py * width + px;
                         if (l.OnTop || w >= depth[k]) color[k] = l.Color;
+                        else if (l.Faint && color[k] >> 24 == 0) { int c = color[k], n = l.Color; color[k] = 1 << 24 | ((c >> 16 & 255) * 2 + (n >> 16 & 255)) / 3 << 16 | ((c >> 8 & 255) * 2 + (n >> 8 & 255)) / 3 << 8 | ((c & 255) * 2 + (n & 255)) / 3; }      // the top byte marks a spot already done, so close lines don't pile up
                     }
             }
         }

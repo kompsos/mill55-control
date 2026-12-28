@@ -82,9 +82,88 @@ static class Tests
         Ok(MillNetwork.SetAddressArguments(7) == "interface ipv4 set address name=7 source=static address=192.168.10.10 mask=255.255.255.0", "netsh text");
 
         Picture();
+        StockAndNotes(a[0]);
 
         Console.WriteLine(count - failed + " of " + count + " checks passed");
         return failed;
+    }
+
+    // what programs say about their tools and stock, and what the app works out from it
+    static void StockAndNotes(string folder)
+    {
+        var p = Program55.Parse("(T1 1/4 in 2-flute end mill D6.35)\n(T2 D=0.25 - ball end mill)\n(T3 spot drill 90 deg D10)\n(T4 no size)\n(STOCK X-50 Y-25 Z-20 X50 Y25 Z0)\nG21 G90\nG0 X0 Y0 Z5\nT1 M6\nS2000 M3\nG1 Z-3 F100\nX30 F300\nM30");
+        Near(p.Notes.Tools[1].Diameter, 6.35, "tool size"); Ok(p.Notes.Tools[1].Tip == Tip.Flat, "flat tool"); Ok(p.Notes.Tools[2].Tip == Tip.Ball, "ball tool"); Ok(p.Notes.Tools[3].Tip == Tip.Cone, "spot drill"); Ok(!p.Notes.Tools.ContainsKey(4), "tool without a size");
+        Ok(p.Notes.HasStock, "stock line"); Near(p.Notes.StockMin.X, -50, "stock low x"); Near(p.Notes.StockMax.Y, 25, "stock high y");
+        var inch = Program55.Parse("(T1 D0.25 flat end mill)\n(STOCK X-1 Y-1 Z-0.5 X1 Y1 Z0)\nG20 G90\nG0 X0 Y0 Z1\nS2000 M3\nG1 Z0 F10\nM30");
+        Near(inch.Notes.Tools[1].Diameter, 6.35, "inch tool"); Near(inch.Notes.StockMax.X, 25.4, "inch stock");
+        Ok(!Program55.Parse("(STOCK X5 Y5 Z0 X-5 Y6 Z1)\nG0 X0 Y0 Z0").Notes.HasStock, "inside-out stock ignored");
+        var from = Stock.For(p, 6); Ok(!from.Guessed, "stock from the program"); Near(from.X1 - from.X0, 100, "stock from the program is 100 long", 0.6);
+        Ok(Stock.For(Program55.Parse("S1000 M3\nG0 X0 Y0 Z5\nG1 Z-3 F100\nX30\nM30"), 6).Guessed, "stock guessed without a line");
+
+        // sizes typed in the app
+        var size = new StockSize { Size = new P3(100, 50, 20) }; var block = size.Make();
+        Near(block.X0, -50, "typed block x"); Near(block.Top, 0, "typed block top"); Near(block.Bottom, -20, "typed block bottom");
+        size.Resize(0, 200); size.Resize(2, 30); Near(size.Min.X, -100, "longer both ways"); Near(size.Max.Z, 0, "top stays"); Near(size.Min.Z, -30, "deeper below");
+        var side = new StockSize { Size = new P3(100, 50, 20), Zero = new P3(0, 0.3, 1) }; side.Resize(0, 60); side.Resize(1, 80);
+        Near(side.Min.X, 0, "zero on the edge stays there"); Near((side.Min.Y + side.Max.Y) / 2, 10, "middle stays"); side.Resize(0, 99999); Near(side.Size.X, 500, "largest"); 
+        var back = StockSize.Read(side.ToString()); Ok(back != null && (back.Min - side.Min).Length < 1e-9 && (back.Max - side.Max).Length < 1e-9, "stock text reads back");
+        Ok(StockSize.Read("1 2 3") == null && StockSize.Read("a b c d e f g") == null && StockSize.Read("0 5 5 0 0 0 0") == null, "bad stock text");
+        size = new StockSize { Size = new P3(100, 50, 25), Wall = 3 }; var tube = size.Make();
+        Near(tube.Thickness(0, 0), 6, "tube wall, top and bottom", 0.1); Near(tube.Thickness(0, 24), 25, "tube side wall", 0.1);
+        var mill = new ToolInfo { Diameter = 10 }; tube.Cut(new P3(0, 0, 5), new P3(0, 0, -4), mill);
+        Near(tube.Thickness(0, 0), 3, "cut through the top wall leaves the bottom", 0.1); Near(tube.Thickness(20, 0), 6, "the rest is whole", 0.1);
+        tube.Cut(new P3(0, 0, -4), new P3(0, 0, -26), mill); Ok(double.IsNegativeInfinity(tube.At(0, 0)), "hole through both walls"); Ok(double.IsNaN(tube.At(300, 0)), "outside the stock");
+        Ok(tube.Meshes.Count > 0, "tube has a shape to draw");
+        var ball = Stock.Block(new P3(-20, -20, -20), new P3(20, 20, 0)); ball.Cut(new P3(0, 0, -5), new P3(0, 0, -5), new ToolInfo { Diameter = 10, Tip = Tip.Ball });
+        Near(ball.At(0, 0), -5, "ball depth", 0.1); Ok(ball.At(4, 0) > -3.5 && ball.At(4, 0) < -1.5, "ball side " + ball.At(4, 0));
+
+        // a shape file: a solid box
+        string stl = Path.Combine(folder, "box.stl"); File.WriteAllBytes(stl, Stl(new P3(0, 0, 0), new P3(60, 30, 20)));
+        var shape = Stock.FromStl(stl, Program55.Parse("(STOCK X-30 Y-15 Z-20 X30 Y15 Z0)\nG0 X0 Y0 Z5").Notes);
+        Near(shape.X0, -30, "shape moved onto the program's stock"); Near(shape.Top, 0, "shape top"); Near(shape.Thickness(0, 0), 20, "shape is solid", 0.1);
+        Ok(Stock.FromStl(stl, p.Notes) == null, "shape of another size refused"); Near(Stock.FromStl(stl, null).Thickness(30, 15), 20, "shape alone", 0.1);
+        var bytes = File.ReadAllBytes(stl); var rnd = new Random(2);
+        for (int i = 0; i < 500; i++)
+        {
+            byte[] d = bytes.Take(rnd.Next(0, bytes.Length)).ToArray(); for (int k = 0; k < 4 && d.Length > 0; k++) d[rnd.Next(d.Length)] = (byte)rnd.Next(256);
+            File.WriteAllBytes(stl, d);
+            try { Stock.FromStl(stl, null); } catch (InvalidDataException) { } catch (Exception e) { Ok(false, "damaged shape " + i + ": " + e.GetType().Name + " " + e.Message); break; }
+        }
+
+        // warnings
+        Func<string, StockSize, System.Collections.Generic.List<Issue>> check = (code, s) => StockCheck.Run(Program55.Parse(code), s.Make(), 6, CancellationToken.None);
+        var solid = new StockSize { Size = new P3(100, 60, 20) };
+        var w = check("S2000 M3\nG0 X0 Y0 Z5\nG1 Z-3 F100\nX30\nG0 X30 Y20\nZ5\nM30", solid); Ok(w.Count == 1 && w[0].IsWarning && w[0].Line == 5, "fast move through the stock");
+        w = check("S2000 M3\nG0 X0 Y0 Z5\nG1 Z-3 F100\nX30\nG0 X0\nZ5\nM30", solid); Ok(w.Count == 0, "fast move back through its own slot is fine: " + string.Join(" / ", w.Select(i => i.ToString())));
+        w = check("S2000 M3\nG0 X0 Y0 Z15\nG1 Z8 F100\nX30\nM30", solid); Ok(w.Count == 1 && w[0].Text.Contains("never touches"), "never touches the stock");
+        w = check("S2000 M3\nG0 X0 Y0 Z5\nG1 Z-22 F100\nG0 Z5\nM30", solid); Ok(w.Count == 1 && !w[0].IsWarning && w[0].Text.Contains("2.0 mm below"), "goes below the stock");
+
+        // time, units and remembered choices
+        var timed = Program55.Parse("S1000 M3\nG0 X0 Y0 Z0\nG1 X60 F600\nX120\nM30");
+        Near(timed.Estimate().TotalSeconds, 12, "estimate", 0.5); Near(timed.TimeLeft(3, 1).TotalSeconds, 6, "time left", 0.5); Near(timed.TimeLeft(3, 0.5).TotalSeconds, 12, "time left at half feed", 0.5); Near(timed.TimeLeft(5, 1).TotalSeconds, 0, "nothing left");
+        Units.Inch = true; Ok(Units.Position(25.4) == "1.0000" && Units.Say(6.35) == "0.25 in" || Units.Say(6.35) == "0.250 in", "inches: " + Units.Position(25.4) + ", " + Units.Say(6.35)); Units.Inch = false; Ok(Units.Position(1) == "1.000", "millimetres");
+        string file = Path.Combine(folder, "settings", "settings.txt"); var keep = new Settings(file); keep["theme"] = "dark";
+        for (int i = 0; i < 12; i++) { keep.Opened("C:\\a=b\\" + i + ".nc"); keep.SetStock("C:\\a=b\\" + i + ".nc", "stock" + i); }
+        keep.Opened("c:\\A=B\\8.nc"); keep = new Settings(file);
+        Ok(keep["theme"] == "dark" && keep.Recent.Count == 8 && keep.Recent[0] == "c:\\A=B\\8.nc" && keep.Recent.Count(r => r.EndsWith("8.nc")) == 1, "settings read back");
+        Ok(keep.Stock("C:\\a=b\\11.nc") == "stock11" && keep.Stock("C:\\a=b\\1.nc") == null, "stock kept for recent programs only");
+    }
+
+    static byte[] Stl(P3 a, P3 b)
+    {
+        int[,] face = { { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 3, 7, 5 } };
+        Func<int, P3> corner = i => new P3((i & 1) == 0 ? a.X : b.X, (i & 2) == 0 ? a.Y : b.Y, (i & 4) == 0 ? a.Z : b.Z);
+        using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
+        {
+            w.Write(new byte[80]); w.Write(12);
+            for (int f = 0; f < 6; f++) for (int t = 0; t < 2; t++)
+            {
+                for (int i = 0; i < 3; i++) w.Write(0f);
+                foreach (int k in t == 0 ? new[] { 0, 1, 2 } : new[] { 0, 2, 3 }) { P3 c = corner(face[f, k]); w.Write((float)c.X); w.Write((float)c.Y); w.Write((float)c.Z); }
+                w.Write((short)0);
+            }
+            w.Flush(); return m.ToArray();
+        }
     }
 
     // the 3D picture: the tool is drawn where the mill says it is, and the block is cut where the program cuts

@@ -15,14 +15,20 @@ This is an independent project. It is not made, approved or supported by EMCO. "
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
-  <img src="docs/images/app-light.png" alt="The app running its example program on the practice mill, with a 3D picture of the mill cutting a block">
+  <img src="docs/images/app-light.png" alt="The app after a program with two tools on the practice mill, with a 3D picture of the mill and the cut block">
 </picture>
 
 ## What it does
 
 - Homes the mill, moves each axis by hand and runs the spindle.
 - Checks a G-code program and draws its path before anything moves.
-- Shows the mill in 3D. The table, head and spindle follow the program, and the tool cuts a block as it goes. Drag to turn the view, right-drag to move it, and use the wheel to zoom.
+- Shows the mill in 3D. The table, head and spindle follow the program, and the tool cuts the stock as it goes. Drag to turn the view, right-drag to move it, and use the wheel to zoom.
+- Lets you set the size of the stock in the picture: a block or a tube, in X, Y and Z. It can also use an STL of the real part, with its holes.
+- Tries the program on that stock first, and warns when a fast move would go through it or the program never touches it.
+- Uses each tool's own size when the program gives it. Fusion and most other CAM programs write it as a comment.
+- Works in millimetres or inches.
+- Lets you type what a position is, which saves arithmetic when you find an edge with a tool or edge finder.
+- Notices when your CAM program saves the open file again, and offers to load it.
 - Has a light and a dark look. It starts with the one Windows uses.
 - Runs programs, with Pause, Continue and Stop.
 - Stops for tool changes, so you can change the tool by hand and set a new Z zero.
@@ -31,7 +37,7 @@ This is an independent project. It is not made, approved or supported by EMCO. "
 
 ## What it doesn't do yet
 
-- The 3D picture doesn't look for crashes. It uses one tool size for the whole program, and its block and vise are only examples, not what is really on your table.
+- The stock check doesn't know about your vise, clamps or tool holder, so it can't warn you about hitting them. The vise in the picture is only an example.
 - Automatic tool changer, rotary axis, powered vise and coolant.
 - Cutter compensation, subprograms, variables and work zeros other than G54. The app refuses programs that use them.
 
@@ -54,6 +60,10 @@ G0, G1, G2/G3 (I J K or R), G4, G17/G18/G19, G20/G21, G54, G90/G91, drilling cyc
 
 Reference moves (G28, G30), tool length offsets (G43) and coolant commands are skipped, and the notes under the code say so. Anything else it can't run stops the program from starting, with the line and the reason.
 
+## Using Fusion
+
+`fusion/emco-concept-mill-55.cps` is a post processor for Autodesk Fusion. It writes only the G-code listed above, and stops with a reason if a toolpath needs anything else. It also writes the tool sizes and the stock size for the picture. [How to set it up](docs/FUSION.md).
+
 ## Build and test
 
 You need the .NET SDK. The checks also need Mono and Python 3.
@@ -61,10 +71,11 @@ You need the .NET SDK. The checks also need Mono and Python 3.
     dotnet build src -c Release
     sh tests/run.sh
 
-This runs 108 checks on the G-code reader, the practice mill, the 3D picture and the network parts. The real-mill link had 74 more checks against a simulated mill. That simulator needs EMCO's own software, so it isn't included.
+This runs about 160 checks on the G-code reader, the practice mill, the stock and its warnings, the 3D picture and the network parts. The real-mill link had 74 more checks against a simulated mill. That simulator needs EMCO's own software, so it isn't included.
 
 ## More
 
+- [Stock and tools in the picture](docs/STOCK.md)
 - [How it works](docs/HOW-IT-WORKS.md)
 - [Why this exists](docs/WHY.md)
 - [Where the code came from](docs/ORIGINS.md)

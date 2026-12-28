@@ -40,11 +40,11 @@ namespace Mill55
     public class Issue
     {
         public int Line;
-        public bool IsError;
+        public bool IsError, IsWarning;
         public string Text;
         public override string ToString()
         {
-            return (IsError ? "Problem" : "Note") + (Line > 0 ? ", line " + Line : "") + ": " + Text;
+            return (IsError ? "Problem" : IsWarning ? "Warning" : "Note") + (Line > 0 ? ", line " + Line : "") + ": " + Text;
         }
     }
 
@@ -60,6 +60,7 @@ namespace Mill55
         public readonly List<Op> Ops = new List<Op>();
         public readonly List<Issue> Issues = new List<Issue>();
         public P3 Min, Max;
+        public ProgramNotes Notes = new ProgramNotes();   // what the comments say about tools and stock
         public bool HasMoves;
 
         public bool HasErrors { get { return Issues.Exists(i => i.IsError); } }
@@ -88,6 +89,7 @@ namespace Mill55
             for (int i = 0; i < p.Lines.Count && !p.ended; i++)
                 p.ParseLine(p.Lines[i], i + 1);
             if (!p.ended) p.Ops.Add(new Op { Kind = OpKind.End, Line = p.Lines.Count });
+            p.Notes = ProgramNotes.Read(p.Lines, p.unit);
             if (!p.HasMoves) p.Error(0, "The program has no moves in it.");
             return p;
         }
@@ -386,15 +388,33 @@ namespace Mill55
             return true;
         }
 
-        public TimeSpan Estimate()
+        double[] cutting, fast;     // seconds from each operation to the end
+
+        public TimeSpan Estimate() { return TimeLeft(0, 1); }
+
+        /// <summary>The tool a line asks for, or the last one before it. 0 when there is none.</summary>
+        public int ToolAt(int line)
         {
-            double s = 0;
-            foreach (var o in Ops)
+            var last = Ops.FindLast(o => o.Kind == OpKind.ToolChange && o.Line <= line);
+            return last == null ? 0 : last.Tool;
+        }
+
+        /// <summary>How long the lines after this one take, at a feed override.</summary>
+        public TimeSpan TimeLeft(int line, double feedOverride)
+        {
+            if (cutting == null)
             {
-                if (o.Kind == OpKind.Dwell) s += o.Seconds;
-                else if (o.Kind == OpKind.Move) { if (o.Drawable) s += (o.To - o.From).Length / o.Feed * 60; }
+                cutting = new double[Ops.Count + 1]; fast = new double[Ops.Count + 1];
+                for (int i = Ops.Count - 1; i >= 0; i--)
+                {
+                    var o = Ops[i]; double s = o.Kind == OpKind.Move && o.Drawable ? (o.To - o.From).Length / o.Feed * 60 : 0;
+                    bool slow = o.Kind == OpKind.Move && !o.Rapid;
+                    cutting[i] = cutting[i + 1] + (slow ? s : 0); fast[i] = fast[i + 1] + (slow ? 0 : s) + (o.Kind == OpKind.Dwell ? o.Seconds : 0);
+                }
             }
-            return TimeSpan.FromSeconds(s);
+            int lo = 0, hi = Ops.Count;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (Ops[mid].Line <= line) lo = mid + 1; else hi = mid; }
+            return TimeSpan.FromSeconds(cutting[lo] / Math.Max(0.1, feedOverride) + fast[lo]);
         }
     }
 }
