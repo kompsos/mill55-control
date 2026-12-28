@@ -314,16 +314,55 @@ namespace Mill55
 
         // ---- drawing ----
 
+        readonly List<int> pathLine = new List<int>();      // the program line of each piece of path
+        int pathDone;                                       // pieces before this one are drawn as done
+
         void BuildPath()
         {
-            path.Clear();
-            pathStale = false; doneLine = mill.CurrentLine;
+            path.Clear(); pathLine.Clear(); pathDone = 0;
+            pathStale = false; doneLine = 0;
             if (Program == null || !ShowPath) return;
-            bool idle = mill.State == MillState.Ready || mill.State == MillState.Off;
-            int rapid = Theme.Now.Rapid.ToArgb() & 0xFFFFFF, cut = (Fits ? Theme.Now.Cut : Theme.Now.Bad).ToArgb() & 0xFFFFFF, done = Theme.Now.Good.ToArgb() & 0xFFFFFF;
+            int rapid = Theme.Now.Rapid.ToArgb() & 0xFFFFFF, cut = (Fits ? Theme.Now.Cut : Theme.Now.Bad).ToArgb() & 0xFFFFFF;
+            Op first = null, end = null; var between = new List<P3>();
+            Action put = () =>
+            {
+                if (first == null) return;
+                path.Add(new Line3 { A = new V3(first.From.X, first.From.Y, first.From.Z + 0.15), B = new V3(end.To.X, end.To.Y, end.To.Z + 0.15), Dashed = first.Rapid, Faint = true, Color = first.Rapid ? rapid : cut });
+                pathLine.Add(end.Line);
+            };
+            // CAM programs draw curves as thousands of tiny moves. Those that make a straight line in the picture become one piece.
             foreach (var o in Program.Ops)
-                if (o.Kind == OpKind.Move && o.Drawable)
-                    path.Add(new Line3 { A = new V3(o.From.X, o.From.Y, o.From.Z + 0.15), B = new V3(o.To.X, o.To.Y, o.To.Z + 0.15), Dashed = o.Rapid, Faint = idle || o.Line >= doneLine, Color = !idle && o.Line < doneLine ? done : o.Rapid ? rapid : cut });
+            {
+                if (o.Kind != OpKind.Move || !o.Drawable) continue;
+                if (first != null && !o.Rapid && !first.Rapid && (o.From - end.To).Length < 1e-6 && Straight(first.From, o.To, end.To, between)) { between.Add(end.To); end = o; continue; }
+                put(); first = end = o; between.Clear();
+            }
+            put();
+        }
+
+        /// <summary>True when every point is within 0.05 mm of the line from a to b, and the line isn't long.</summary>
+        static bool Straight(P3 a, P3 b, P3 last, List<P3> points)
+        {
+            P3 d = b - a; double len2 = d.X * d.X + d.Y * d.Y + d.Z * d.Z;
+            if (len2 > 25 || len2 < 1e-12 || points.Count > 60) return false;
+            for (int i = points.Count; i >= 0; i--)
+            {
+                P3 q = (i == points.Count ? last : points[i]) - a;
+                double t = Math.Max(0, Math.Min(1, (q.X * d.X + q.Y * d.Y + q.Z * d.Z) / len2)), x = q.X - d.X * t, y = q.Y - d.Y * t, z = q.Z - d.Z * t;
+                if (x * x + y * y + z * z > 0.0025) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Colours the path up to the line the mill is on. Only goes over the new part, because a program can have 100,000 moves.</summary>
+        void ColourPath()
+        {
+            bool idle = mill.State == MillState.Ready || mill.State == MillState.Off;
+            if (pathStale || (!idle && mill.CurrentLine < doneLine)) BuildPath();
+            if (idle) return;
+            doneLine = mill.CurrentLine;
+            int done = Theme.Now.Good.ToArgb() & 0xFFFFFF;
+            for (; pathDone < path.Count && pathLine[pathDone] < doneLine; pathDone++) { var l = path[pathDone]; l.Color = done; l.Faint = false; path[pathDone] = l; }
         }
 
         IList<Part> Place(out V3 work0)
@@ -369,8 +408,7 @@ namespace Mill55
         {
             V3 work0;
             var parts = Place(out work0);
-            bool idle = mill.State == MillState.Ready || mill.State == MillState.Off;
-            if (pathStale || (!idle && doneLine != mill.CurrentLine)) BuildPath();
+            ColourPath();
             var lines = new List<Line3>(path.Count + 24);
             foreach (var l in path) { var c = l; c.A = l.A + work0; c.B = l.B + work0; lines.Add(c); }
             Action<V3, V3, int> mark = (a, b, c) => lines.Add(new Line3 { A = work0 + a, B = work0 + b, Color = c, OnTop = true });
