@@ -463,7 +463,7 @@ namespace Mill55
             record = Btn("Start recording", delegate { ToggleRecording(); });
             var help = Words("Listening sends no commands. Recording keeps what passes over the network cable. Every connection is also written to the log folder."); help.MaximumSize = new Size(Theme.Px(500), 0); help.Margin = new Padding(0, 0, 0, Theme.Px(10));
             var side = Rows(new RowStyle(SizeType.AutoSize), new RowStyle(SizeType.Percent, 100), new RowStyle(SizeType.AutoSize)); side.Tag = "lines";
-            record.Margin = new Padding(0); listen.Margin = new Padding(0, 0, Theme.Px(6), Theme.Px(6));
+            record.Margin = listen.Margin = new Padding(0, 0, Theme.Px(6), Theme.Px(6));
             var tools = Stack(Head("If connecting fails"), help, Row(listen, record), Row(Btn("Open a recording...", delegate { OpenRecording(); }))); tools.Padding = new Padding(Theme.Px(16), Theme.Px(22), Theme.Px(12), Theme.Px(14));
             var logBox = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 1), Padding = new Padding(Theme.Px(16), Theme.Px(12), 0, 0), Tag = "field" }; logBox.Controls.Add(log);
             var below = Stack(Row(Btn("Save log...", delegate { SaveLog(); }), Btn("Open the log folder", delegate { Directory.CreateDirectory(DataFolder); Process.Start(DataFolder); }))); below.Margin = Padding.Empty; below.Padding = new Padding(Theme.Px(16), Theme.Px(10), 0, Theme.Px(10));
