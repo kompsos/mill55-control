@@ -84,8 +84,14 @@ static class Tests
         Picture();
         StockAndNotes(a[0]);
         // Windows only lets a window accept dropped files on a thread of this kind.
-        Exception broke = null;
-        var ui = new Thread(() => { try { Layout(); } catch (Exception e) { broke = e; } }); ui.SetApartmentState(ApartmentState.STA); ui.Start(); ui.Join();
+        Exception broke = null; step = "start";
+        var ui = new Thread(() => { try { Layout(); } catch (Exception e) { broke = e; } }); ui.SetApartmentState(ApartmentState.STA); ui.IsBackground = true; ui.Start();
+        if (!ui.Join(40000))
+        {
+            string where = ""; 
+            try { ui.Suspend(); where = new System.Diagnostics.StackTrace(ui, false).ToString().Replace("\r", "").Replace("\n", " | "); ui.Resume(); } catch (Exception e) { where = e.Message; }
+            Ok(false, "the window hangs at " + step + where);
+        }
         Ok(broke == null, "the window opens: " + broke);
 
         Console.WriteLine(count - failed + " of " + count + " checks passed");
@@ -154,17 +160,18 @@ static class Tests
     }
 
     // every word on the window has room, with the fonts this PC really has
+    static string step;
     static void Layout()
     {
         using (var f = new MainForm())
         {
-            f.StartPosition = System.Windows.Forms.FormStartPosition.Manual; f.Location = new System.Drawing.Point(0, 0); f.Show();
+            f.StartPosition = System.Windows.Forms.FormStartPosition.Manual; f.Location = new System.Drawing.Point(0, 0); step = "show"; f.Show(); step = "shown";
             foreach (var size in new[] { f.Size, f.MinimumSize })
             {
-                f.Size = size; System.Windows.Forms.Application.DoEvents();
-                Fits(f, size.Width + " x " + size.Height);
+                step = "size " + size; f.Size = size; System.Windows.Forms.Application.DoEvents();
+                step = "measure"; Fits(f, size.Width + " x " + size.Height);
             }
-            f.Close();
+            step = "close"; f.Close();
         }
     }
 
