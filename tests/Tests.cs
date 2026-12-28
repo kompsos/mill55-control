@@ -166,7 +166,7 @@ static class Tests
     {
         // Inside another window, so a small screen doesn't squeeze it.
         using (var outer = new System.Windows.Forms.Form { StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new System.Drawing.Point(0, 0) })
-        using (var f = new MainForm { TopLevel = false })
+        using (var f = new MainForm { TopLevel = false, MaximumSize = new System.Drawing.Size(4000, 3000) })
         {
             var usual = f.Size;
             outer.Controls.Add(f); step = "show"; outer.Show(); f.Show(); f.WindowState = System.Windows.Forms.FormWindowState.Normal;
@@ -190,7 +190,7 @@ static class Tests
             int wide = c.Text.Split('\n').Max(t => System.Windows.Forms.TextRenderer.MeasureText(t.Trim(), c.Font, new System.Drawing.Size(9999, 99), System.Windows.Forms.TextFormatFlags.NoPadding).Width);
             bool wraps = label && c.Height > c.Font.Height * 2 - 2;
             if (!wraps && wide > c.Width) Ok(false, when + ": \"" + c.Text + "\" needs " + wide + ", has " + c.Width); else count++;
-            if (button && (c.Right > parent.ClientSize.Width + 1 || c.Bottom > parent.ClientSize.Height + 1) && !(parent is System.Windows.Forms.ScrollableControl && ((System.Windows.Forms.ScrollableControl)parent).AutoScroll)) Ok(false, when + ": \"" + c.Text + "\" is cut off at the edge");
+            if (button && (c.Right > parent.ClientSize.Width + 1 || c.Bottom > parent.ClientSize.Height + 1) && !(parent is System.Windows.Forms.ScrollableControl && ((System.Windows.Forms.ScrollableControl)parent).AutoScroll)) Ok(false, when + ": \"" + c.Text + "\" is cut off at the edge: " + c.Bounds + " in " + parent.ClientSize);
         }
     }
 

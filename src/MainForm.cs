@@ -266,7 +266,7 @@ namespace Mill55
         Control BuildPosition(FlatButton[] zeros)
         {
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 4, Margin = new Padding(0, 0, 0, 1), Padding = new Padding(Theme.Px(12), Theme.Px(6), Theme.Px(12), Theme.Px(8)), Tag = "own", BackColor = Theme.Display };
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(22))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(122))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(27))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.Px(118))); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             Func<string, Font, Color, Label> say = (text, font, color) => new Label { Text = text, AutoSize = true, Font = font, ForeColor = color, BackColor = Theme.Display, Margin = Padding.Empty, Tag = "own" };
             var a = workHead; a.Text = "Work, mm"; a.AutoSize = true; a.Font = Theme.Small; a.ForeColor = Theme.DisplayMuted; a.BackColor = Theme.Display; a.Margin = Padding.Empty; a.Tag = "own";
             var b = say("Machine", Theme.Small, Theme.DisplayMuted);
