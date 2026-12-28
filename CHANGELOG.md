@@ -1,5 +1,10 @@
 # Changes
 
+## 0.5.2-beta.1
+
+- Draws very long programs about three times faster, so the picture stays smooth.
+- Opening files and starting a program wait until the move to X0 Y0 has finished, so no other window can cover the Stop button.
+
 ## 0.5.1-beta.1
 
 - Fixes the position display on Windows. The digits were spread too far apart, so the first digits of a long number could be cut off. The same measuring was in every version from 0.3.0 to 0.5.0. Don't use those versions on a mill.

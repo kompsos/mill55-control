@@ -475,7 +475,7 @@ namespace Mill55
 
         // ---- practice ----
 
-        bool Idle { get { return mill.State == MillState.Ready || mill.State == MillState.Off; } }
+        bool Idle { get { return (mill.State == MillState.Ready || mill.State == MillState.Off) && going < 0; } }      // not on the way to X0 Y0 either: a file window would cover Stop
 
         void OpenProgram()
         {
@@ -791,14 +791,14 @@ namespace Mill55
             bool ready = mill.State == MillState.Ready;
             bool byHand = ready || (mill.State == MillState.ToolChange && Real != null);
             foreach (var b in idleOnly) b.Enabled = byHand && mill.Homed;
-            open.Enabled = ready || mill.State == MillState.Off; home.Enabled = ready;
+            open.Enabled = Idle; home.Enabled = ready;
             changer.Enabled = ready;
             if (asking != null && !idleOnly[0].Enabled) asking.Close();
             recent.Enabled = open.Enabled;
             foreach (var b in stockBox) b.ReadOnly = !Idle;
             WatchFile(now);
             reload.Visible = Outdated; reload.Enabled = open.Enabled;
-            start.Enabled = ready && mill.Homed;
+            start.Enabled = ready && mill.Homed && going < 0;
             pause.Enabled = !ready && mill.State != MillState.Off;
             pause.Text = mill.State == MillState.Running || ready || mill.State == MillState.Off ? "Pause" : "Continue";
             // A button that goes grey drops the keyboard focus, and then Esc wouldn't arrive. Hand it to Stop.
